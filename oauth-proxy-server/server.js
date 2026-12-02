@@ -239,9 +239,9 @@ app.use((err, req, res, next) => {
 });
 
 // Start server
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log('🚀 Notion OAuth Proxy Server started');
-  console.log(`   Port: ${PORT}`);
+  console.log(`   Port: ${server.address().port}`);
   console.log(`   Client ID: ${NOTION_CLIENT_ID}`);
   console.log(`   Allowed Origins: ${ALLOWED_ORIGINS.join(', ') || 'Chrome/Firefox extensions only'}`);
   console.log('\n📝 Endpoints:');

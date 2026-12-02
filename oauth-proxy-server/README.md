@@ -148,6 +148,10 @@ Exchange authorization code for access token
 
 ## Testing
 
+Run the automated health check with Node.js 24 and `npm test` from this
+directory. It starts a local proxy on an available port and checks the
+`/health` response without connecting to Notion.
+
 Test the health endpoint:
 
 ```bash
