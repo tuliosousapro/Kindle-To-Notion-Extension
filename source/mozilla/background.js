@@ -1,10 +1,11 @@
 
-async function fetchWithTimeout(url, options = {}, timeout = 10000) {
+async function fetchWithTimeout(url, options = {}, timeout = 10000, readResponse) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
-    return response;
+    // Keep the deadline active while a caller consumes a response body.
+    return readResponse ? await readResponse(response) : response;
   } catch (error) {
     if (error.name === 'AbortError') {
       throw new Error(`Request timed out after ${timeout / 1000} seconds`, { cause: error });
@@ -379,6 +380,94 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
+// These are the notebook/store pairs permitted by the extension manifests.
+const AMAZON_REGIONS = {
+  'ler.amazon.com.br': 'www.amazon.com.br',
+  'read.amazon.com': 'www.amazon.com',
+  'read.amazon.ca': 'www.amazon.ca',
+  'read.amazon.co.uk': 'www.amazon.co.uk',
+  'read.amazon.de': 'www.amazon.de',
+  'read.amazon.fr': 'www.amazon.fr',
+  'read.amazon.es': 'www.amazon.es',
+  'read.amazon.it': 'www.amazon.it',
+  'read.amazon.co.jp': 'www.amazon.co.jp',
+  'read.amazon.com.au': 'www.amazon.com.au',
+  'read.amazon.in': 'www.amazon.in',
+  'read.amazon.com.mx': 'www.amazon.com.mx'
+};
+
+function parseAmazonUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048 || !/^https:\/\//i.test(value) || /[\s\\]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.hash ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function getNotebookSenderUrl(sender) {
+  const source = parseAmazonUrl(sender?.url);
+  if (!source || sender.id !== chrome.runtime.id || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0) return null;
+  if (!Object.hasOwn(AMAZON_REGIONS, source.hostname) || !/^\/notebook\/?$/.test(source.pathname)) return null;
+  return source;
+}
+
+function getNotebookFetchUrl(value, sender) {
+  const url = parseAmazonUrl(value);
+  const source = getNotebookSenderUrl(sender);
+  if (!url || !source || url.origin !== source.origin || !/^\/notebook\/?$/.test(url.pathname)) return null;
+  const asins = url.searchParams.getAll('asin');
+  if (asins.length !== 1 || !/^[A-Z0-9]{10}$/.test(asins[0])) return null;
+  return `${source.origin}/notebook?asin=${asins[0]}`;
+}
+
+function getCoverFetchUrl(value) {
+  const url = parseAmazonUrl(value);
+  if (!url) return null;
+  const hostname = url.hostname.startsWith('www.') ? url.hostname : `www.${url.hostname}`;
+  const asin = url.pathname.match(/^\/dp\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+  if (!Object.values(AMAZON_REGIONS).includes(hostname) || !asin) return null;
+  return `https://${hostname}/dp/${asin}`;
+}
+
+// Bound decoded HTML bytes, including chunked responses without Content-Length.
+async function readAmazonHTML(response) {
+  const maxBytes = 32 * 1024 * 1024;
+  if (response.redirected || response.type === 'opaqueredirect') {
+    await response.body?.cancel();
+    throw new Error('Unexpected Amazon redirect');
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    return { response, html: '' };
+  }
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel();
+    throw new Error('Amazon response exceeds the 32 MiB limit');
+  }
+  if (!response.body) return { response, html: '' };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let html = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel();
+        throw new Error('Amazon response exceeds the 32 MiB limit');
+      }
+      html += decoder.decode(value, { stream: true });
+    }
+    return { response, html: html + decoder.decode() };
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function getFallbackDomainUrl(amazonLink, normalizedUrl, retryCount) {
   const asinMatch = amazonLink.match(/\/dp\/([A-Z0-9]{10})/);
   if (!asinMatch) return null;
@@ -402,28 +491,19 @@ async function fetchHighResCover(amazonLink, retryCount = 0) {
   const maxRetries = 2;
 
   try {
-    if (!amazonLink || !amazonLink.includes('amazon') || !amazonLink.includes('/dp/')) {
-      console.warn('Invalid Amazon link:', amazonLink);
+    const normalizedUrl = getCoverFetchUrl(amazonLink);
+    if (!normalizedUrl) {
+      console.warn('Invalid Amazon link');
       return '';
     }
 
-    // Normalize URL to use www subdomain to match host_permissions
-    // Handle regional domains properly (amazon.com, amazon.com.br, amazon.co.uk, etc.)
-    let normalizedUrl = amazonLink;
+    console.log(`Cover fetch attempt ${retryCount + 1}/${maxRetries + 1}`);
 
-    // Replace "amazon." with "www.amazon." but preserve the full domain
-    // This handles: amazon.com → www.amazon.com, amazon.com.br → www.amazon.com.br, etc.
-    if (amazonLink.match(/https?:\/\/amazon\./)) {
-      normalizedUrl = amazonLink.replace(/https?:\/\/amazon\./, (match) => {
-        return match.replace('amazon.', 'www.amazon.');
-      });
-    }
-
-    console.log(`[Cover Fetch Attempt ${retryCount + 1}/${maxRetries + 1}] From:`, normalizedUrl, '(original:', amazonLink, ')');
-
-    const response = await fetch(normalizedUrl, { method: 'GET', credentials: 'omit' });
+    const { response, html: text } = await fetchWithTimeout(normalizedUrl, {
+      method: 'GET', credentials: 'omit', redirect: 'error'
+    }, 10000, readAmazonHTML);
     if (!response.ok) {
-      console.warn('Failed to fetch Amazon page:', response.status, response.statusText);
+      console.warn('Failed to fetch Amazon page:', response.status);
 
       // Retry with different domain if first attempt failed
       if (retryCount < maxRetries) {
@@ -436,7 +516,6 @@ async function fetchHighResCover(amazonLink, retryCount = 0) {
       return '';
     }
 
-    const text = await response.text();
     const patterns = [
       /data-old-hires="([^"]*_SL1500_\.jpg)"/,
       /"hiRes":"([^"]*_SL1500_\.jpg)"/,
@@ -448,12 +527,12 @@ async function fetchHighResCover(amazonLink, retryCount = 0) {
       const match = text.match(pattern);
       if (match && match[1]) {
         const coverUrl = match[1];
-        console.log('✅ Fetched high-res cover:', coverUrl);
+        console.log('✅ Fetched high-res cover');
         return coverUrl;
       }
     }
 
-    console.warn(`❌ High-res cover image not found in page from: ${normalizedUrl}`);
+    console.warn('❌ High-res cover image not found');
 
     // Retry with different domain
     if (retryCount < maxRetries) {
@@ -465,8 +544,8 @@ async function fetchHighResCover(amazonLink, retryCount = 0) {
     }
 
     return '';
-  } catch (error) {
-    console.error('Error fetching high-res cover:', error);
+  } catch {
+    console.error('Error fetching high-res cover');
 
     // Retry on error
     if (retryCount < maxRetries) {
@@ -479,8 +558,36 @@ async function fetchHighResCover(amazonLink, retryCount = 0) {
   }
 }
 
+function isTrustedUiSender(sender) {
+  if (sender?.id !== chrome.runtime.id || (sender.frameId !== undefined && sender.frameId !== 0)) return false;
+  try {
+    const url = new URL(sender.url);
+    url.search = '';
+    url.hash = '';
+    // Compare full extension URLs: Firefox extension origins can serialize as "null".
+    return url.href === chrome.runtime.getURL('popup.html') || url.href === chrome.runtime.getURL('onboarding.html');
+  } catch {
+    return false;
+  }
+}
+
+const UI_ACTIONS = new Set([
+  'startOAuth', 'fetchDatabases', 'srs_getDailyReview', 'srs_markReviewed',
+  'srs_getStats', 'srs_getStarred', 'srs_updateSettings', 'srs_clearVault'
+]);
+const EXPORT_ACTIONS = new Set(['sendToNotion', 'fetchChapterData']);
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log('Background received message:', message);
+  // Use browser-supplied sender metadata; never trust a sender claimed in the payload.
+  const validMessage = message && typeof message === 'object' && !Array.isArray(message);
+  const authorized = validMessage && (
+    (UI_ACTIONS.has(message.action) && isTrustedUiSender(sender)) ||
+    (EXPORT_ACTIONS.has(message.action) && getNotebookSenderUrl(sender))
+  );
+  if (!authorized) {
+    sendResponse({ success: false, error: 'Unauthorized request' });
+    return false;
+  }
 
   // Handle OAuth initiation
   if (message.action === 'startOAuth') {
@@ -602,35 +709,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Handle fetching chapter data from new UI page
   if (message.action === 'fetchChapterData') {
+    const url = getNotebookFetchUrl(message.url, sender);
+    if (!url) {
+      sendResponse({ success: false, error: 'Invalid notebook request' });
+      return true;
+    }
     (async () => {
       try {
-        const url = message.url;
-        console.log('🌐 Fetching new UI page:', url);
+        console.log('🌐 Fetching notebook page');
 
-        const response = await fetch(url, {
+        const { response, html } = await fetchWithTimeout(url, {
           method: 'GET',
-          credentials: 'include', // Include cookies for authentication
+          credentials: 'include', // Only the sender's validated notebook origin receives cookies.
+          redirect: 'error',
           headers: {
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
           }
-        });
+        }, 10000, readAmazonHTML);
 
-        // Debug: Check if URL was redirected
-        console.log('📍 Requested URL:', url);
-        console.log('📍 Final URL after fetch:', response.url);
         console.log('📍 Response status:', response.status);
 
-        if (response.url !== url) {
-          console.warn('⚠️ URL was redirected!', response.url);
-        }
-
         if (!response.ok) {
-          console.error('❌ Failed to fetch new UI page:', response.status, response.statusText);
+          console.error('❌ Failed to fetch notebook page:', response.status);
           sendResponse({ success: false, error: 'Failed to fetch page' });
           return;
         }
 
-        const html = await response.text();
         console.log('✅ Fetched HTML, length:', html.length);
 
         // Send HTML back to content script for parsing
@@ -640,7 +744,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           html: html
         });
       } catch (error) {
-        console.error('❌ Error fetching chapter data:', error);
+        console.error('❌ Error fetching chapter data');
         sendResponse({ success: false, error: error.message });
       }
     })();
@@ -650,21 +754,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'sendToNotion') {
     (async () => {
       try {
-        console.log('Processing sendToNotion with data:', message.data);
         const { token, databaseId, titleProperty, authorProperty } = await chrome.storage.local.get(['token', 'databaseId', 'titleProperty', 'authorProperty']);
         if (!token || !databaseId) {
-          console.error('Missing token or databaseId:', { token, databaseId });
           sendResponse({ status: getBgMessage('bgErrorMissingTokenOrDb') });
           return;
         }
         if (!titleProperty || !authorProperty) {
-          console.error('Missing title or author property names:', { titleProperty, authorProperty });
+          console.error('Missing title or author property names');
           sendResponse({ status: getBgMessage('bgErrorMissingProperties') });
           return;
         }
 
-        let { title, author, amazonLink, highlights, bookmarks, highlightCount, noteCount } = message.data;
-        console.log('Extracted data:', { title, highlightCount, noteCount, highlightsLength: highlights?.length, bookmarksLength: bookmarks?.length, amazonLink });
+        let { title, author, amazonLink, highlights, bookmarks } = message.data;
 
         if (!highlights || highlights.length === 0) {
           console.warn('No highlights data received');
@@ -701,7 +802,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           });
           if (!searchResponse.ok) throw new Error('Search failed: ' + await searchResponse.text());
         } catch (fetchError) {
-          console.error('Search fetch failed:', fetchError);
+          console.error('Search fetch failed');
           sendResponse({ status: 'Error: Failed to search existing pages - ' + fetchError.message });
           return;
         }
@@ -726,7 +827,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               });
               if (!blocksResponse.ok) throw new Error('Blocks fetch failed: ' + await blocksResponse.text());
             } catch (fetchError) {
-              console.error('Blocks fetch failed:', fetchError);
+              console.error('Blocks fetch failed');
               sendResponse({ status: 'Error: Failed to fetch existing blocks - ' + fetchError.message });
               return;
             }
@@ -747,7 +848,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             if (allBlocks[i]?.type === 'paragraph' &&
               allBlocks[i].paragraph?.rich_text?.[0]?.text?.content?.match(/\d+\s*Destaque/)) {
               countBlockId = allBlocks[i].id;
-              console.log('Found count block at index:', i, 'with ID:', countBlockId);
+              console.log('Found count block at index:', i);
               continue;
             }
 
@@ -778,7 +879,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               // Skip bookmark blocks
               console.log('Skipping bookmark at index:', i);
             } else {
-              console.log('Skipping non-quote block or malformed data at index:', i, allBlocks[i]);
+              console.log('Skipping non-quote block or malformed data at index:', i);
             }
           }
           console.log('Total existing highlights count:', existingHighlights.length);
@@ -796,7 +897,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (countBlockId) {
             const totalHighlights = existingHighlights.length + newHighlights.length;
             const totalNotes = highlights.filter(h => h.note).length;
-            console.log('Updating count block:', countBlockId, 'with', totalHighlights, 'highlights and', totalNotes, 'notes');
+            console.log('Updating count block with', totalHighlights, 'highlights and', totalNotes, 'notes');
 
             try {
               const updateResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${countBlockId}`, {
@@ -818,12 +919,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 })
               });
               if (!updateResponse.ok) {
-                console.warn('Failed to update count block:', await updateResponse.text());
+                console.warn('Failed to update count block:', updateResponse.status);
               } else {
                 console.log('Count block updated successfully');
               }
-            } catch (updateError) {
-              console.warn('Error updating count block:', updateError);
+            } catch {
+              console.warn('Error updating count block');
               // Don't fail the whole operation if count update fails
             }
           }
@@ -848,7 +949,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               });
               if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
             } catch (appendError) {
-              console.error('Append failed:', appendError);
+              console.error('Append failed');
               sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
               return;
             }
@@ -909,7 +1010,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           });
           if (!createResponse.ok) throw new Error('Create failed: ' + await createResponse.text());
         } catch (createError) {
-          console.error('Create failed:', createError);
+          console.error('Create failed');
           sendResponse({ status: 'Error: Failed to create page - ' + createError.message });
           return;
         }
@@ -935,7 +1036,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             });
             if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
           } catch (appendError) {
-            console.error('Append failed:', appendError);
+            console.error('Append failed');
             sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
             return;
           }
@@ -945,10 +1046,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         // Cache highlights in SRS vault for daily review
         cacheHighlights({ title, author, highlights, notionPageId: pageId || createData?.id })
-          .catch(err => console.warn('[SRS] Failed to cache highlights:', err));
+          .catch(() => console.warn('[SRS] Failed to cache highlights'));
 
       } catch (error) {
-        console.error('Overall error:', error);
+        console.error('Export failed');
         sendResponse({ status: 'Error: ' + error.message });
       }
     })();

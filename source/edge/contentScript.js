@@ -24,8 +24,8 @@ function extractLocation(highlightElement) {
         return `${pageWord} ${pageMatch[2]}`;
       }
     }
-  } catch (error) {
-    console.warn('Error extracting from annotationHighlightHeader:', error);
+  } catch {
+    console.warn('Error extracting from annotationHighlightHeader');
   }
 
   // PRIORITY 2: Try scrubber bar aria-label as fallback
@@ -42,8 +42,8 @@ function extractLocation(highlightElement) {
         }
       }
     }
-  } catch (error) {
-    console.warn('Error extracting from scrubber bar:', error);
+  } catch {
+    console.warn('Error extracting from scrubber bar');
   }
 
   // PRIORITY 3: Try other page number selectors
@@ -76,8 +76,8 @@ function extractLocation(highlightElement) {
                       pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1);
       return `${pageWord} ${pageMatch[2]}`;
     }
-  } catch (error) {
-    console.warn('Error extracting page number, falling back to position:', error);
+  } catch {
+    console.warn('Error extracting page number, falling back to position');
   }
 
   // PRIORITY 4: Fall back to position from hidden input
@@ -87,8 +87,8 @@ function extractLocation(highlightElement) {
       const locationNum = locationInput.value.trim();
       return `Posição ${locationNum}`;
     }
-  } catch (error) {
-    console.warn('Error extracting position from hidden input:', error);
+  } catch {
+    console.warn('Error extracting position from hidden input');
   }
 
   // PRIORITY 5: Fall back to other location patterns
@@ -120,8 +120,8 @@ function extractLocation(highlightElement) {
     if (locationMatch) {
       return locationMatch[0];
     }
-  } catch (error) {
-    console.warn('Error in final location fallback:', error);
+  } catch {
+    console.warn('Error in final location fallback');
   }
 
   return '';
@@ -167,8 +167,8 @@ function extractChapter(highlightElement) {
       }
       current = current.parentElement;
     }
-  } catch (error) {
-    console.warn('Error extracting from .notebook-chapter--title:', error);
+  } catch {
+    console.warn('Error extracting from .notebook-chapter--title');
   }
 
   // PRIORITY 2: Fallback to old selectors
@@ -219,12 +219,6 @@ function parseChapterDataFromHTML(html) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
 
-  // Debug: Log overall structure
-  console.log('📋 Document structure:');
-  console.log('  - Title:', doc.title);
-  console.log('  - Body classes:', doc.body?.className || 'no body');
-  console.log('  - Total elements:', doc.querySelectorAll('*').length);
-
   const chapterMap = {}; // Maps highlight text to chapter name
   const bookmarks = [];
 
@@ -234,31 +228,13 @@ function parseChapterDataFromHTML(html) {
 
   console.log(`📚 Found ${chapterElements.length} chapter elements in fetched HTML`);
 
-  // Try alternative selectors if primary selector finds nothing
+  // Return empty results if no chapter structure is present
   if (chapterElements.length === 0) {
-    console.log('⚠️ No .notebook-chapter elements found, trying fallback selectors...');
-
-    const fallbackSelectors = [
-      '[class*="notebook-chapter"]',
-      '.kp-notebook-chapter-title',
-      'h2.kp-notebook-selectable',
-      '.chapter-title',
-      '[class*="chapter"]'
-    ];
-
-    fallbackSelectors.forEach(selector => {
-      const elements = doc.querySelectorAll(selector);
-      console.log(`  Testing ${selector}: ${elements.length} elements`);
-      if (elements.length > 0 && elements.length < 10) {
-        console.log(`    Sample:`, elements[0]?.outerHTML?.substring(0, 150));
-      }
-    });
-
     console.warn('❌ No chapter structure detected in HTML');
     return { chapterMap, bookmarks };
   }
 
-  chapterElements.forEach((chapterEl, index) => {
+  chapterElements.forEach(chapterEl => {
     try {
       // Get chapter title
       const chapterTitleEl = chapterEl.querySelector('.notebook-chapter--title');
@@ -277,11 +253,8 @@ function parseChapterDataFromHTML(html) {
       ];
 
       if (excludedHeadings.includes(chapterName)) {
-        console.log(`⏭️  Skipping excluded heading: ${chapterName}`);
         return;
       }
-
-      console.log(`📖 Chapter ${index + 1}: ${chapterName}`);
 
       // Find all highlights within this chapter
       // Look for sibling elements after the chapter heading
@@ -310,8 +283,6 @@ function parseChapterDataFromHTML(html) {
                 chapter: chapterName,
                 text
               });
-
-              console.log(`  📌 Found bookmark in ${chapterName} at ${location}`);
             }
           } else {
             // This is a regular highlight
@@ -329,9 +300,9 @@ function parseChapterDataFromHTML(html) {
         currentElement = currentElement.nextElementSibling;
       }
 
-      console.log(`  ✅ Mapped ${highlightCount} highlights to chapter "${chapterName}"`);
-    } catch (error) {
-      console.warn('Error processing chapter element:', error);
+      console.log(`  ✅ Mapped ${highlightCount} highlights to chapter`);
+    } catch {
+      console.warn('Error processing chapter element');
     }
   });
 
@@ -381,8 +352,8 @@ function extractBookmarks() {
           });
         }
       }
-    } catch (error) {
-      console.warn('Error processing bookmark item:', error);
+    } catch {
+      console.warn('Error processing bookmark item');
     }
   });
 
@@ -415,82 +386,13 @@ function extractBookmarks() {
     });
   }
 
-  console.log('Extracted bookmarks:', bookmarks);
+  console.log('Extracted bookmarks:', bookmarks.length);
   return bookmarks;
-}
-
-// Debug function to inspect DOM structure
-function debugDOMStructure() {
-  console.log('=== DEBUG: Kindle Page DOM Structure ===');
-
-  // Find first highlight element
-  const highlightSelectors = ['.kp-notebook-highlight', '.highlight-item', 'div[data-testid="highlight"]'];
-  let firstHighlight = null;
-
-  highlightSelectors.some(selector => {
-    firstHighlight = document.querySelector(selector);
-    if (firstHighlight) {
-      console.log('Found highlight with selector:', selector);
-      return true;
-    }
-    return false;
-  });
-
-  if (firstHighlight) {
-    console.log('First highlight element:', firstHighlight);
-    console.log('First highlight HTML:', firstHighlight.outerHTML.substring(0, 500));
-
-    // Check parent elements
-    let parent = firstHighlight.parentElement;
-    let level = 1;
-    while (parent && level <= 5) {
-      console.log(`Parent level ${level}:`, parent.className, parent.id);
-      console.log(`Parent ${level} HTML:`, parent.outerHTML.substring(0, 300));
-      parent = parent.parentElement;
-      level++;
-    }
-
-    // Check for location/page info in siblings and children
-    console.log('All text in highlight container:', firstHighlight.parentElement?.textContent);
-    console.log('Next sibling:', firstHighlight.nextElementSibling);
-    console.log('Previous sibling:', firstHighlight.previousElementSibling);
-  }
-
-  // Look for any elements with "location", "page", "chapter" in class/id
-  const allElements = document.querySelectorAll('*');
-  const locationElements = [];
-  const chapterElements = [];
-  const bookmarkElements = [];
-
-  allElements.forEach(el => {
-    const className = el.className?.toString().toLowerCase() || '';
-    const id = el.id?.toLowerCase() || '';
-    const text = el.textContent?.trim() || '';
-
-    if (className.includes('location') || id.includes('location') || text.match(/location\s*\d+/i)) {
-      locationElements.push({ el, className, id, text: text.substring(0, 100) });
-    }
-    if (className.includes('chapter') || id.includes('chapter') || text.match(/chapter\s*\d+/i)) {
-      chapterElements.push({ el, className, id, text: text.substring(0, 100) });
-    }
-    if (className.includes('bookmark') || id.includes('bookmark')) {
-      bookmarkElements.push({ el, className, id, text: text.substring(0, 100) });
-    }
-  });
-
-  console.log('Found location-related elements:', locationElements);
-  console.log('Found chapter-related elements:', chapterElements);
-  console.log('Found bookmark-related elements:', bookmarkElements);
-
-  console.log('=== END DEBUG ===');
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'export') {
     console.log("🚀 Export message received");
-
-    // Run debug to help identify correct selectors
-    debugDOMStructure();
 
     // Enhanced metadata extraction with fallbacks
     const title = document.querySelector('h3.kp-notebook-metadata')?.textContent.trim() ||
@@ -516,17 +418,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const asinMatch = amazonLinkElement.href.match(/\/dp\/([A-Z0-9]{10})/);
         if (asinMatch) {
           asin = asinMatch[1];
-          console.log('📚 ASIN extracted from page link:', asin);
         }
       }
     }
 
-    console.log('🔍 ASIN:', asin);
-
     if (asin) {
       // Detect regional domain from current page
       const currentDomain = window.location.hostname; // e.g., "ler.amazon.com.br"
-      console.log('🌎 Current Kindle domain:', currentDomain);
 
       // Map reading domains to store domains (Brazil uses "ler" instead of "read")
       const domainMap = {
@@ -548,16 +446,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       const storeDomain = domainMap[currentDomain] || 'www.amazon.com';
       amazonLink = `https://${storeDomain}/dp/${asin}`;
-      console.log('🔗 Constructed Amazon link:', amazonLink);
-      console.log('✅ Domain mapping:', currentDomain, '→', storeDomain);
     } else {
       // Last resort: use page link as-is
       const amazonLinkElement = document.querySelector('a.a-link-normal.kp-notebook-printable[href*="amazon."]');
       amazonLink = amazonLinkElement?.href || '';
-      console.log('⚠️ No ASIN found, using page link:', amazonLink);
     }
-
-    console.log('📖 Final Amazon link:', amazonLink);
 
     const highlightCount = document.querySelector('#kp-notebook-highlights-count')?.textContent.trim().match(/\d+/)?.[0] || '0';
     const noteCount = document.querySelector('#kp-notebook-notes-count')?.textContent.trim().match(/\d+/)?.[0] || '0';
@@ -576,7 +469,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     console.log(`Found ${highlightElements.length} highlight elements`);
 
-    highlightElements.forEach((highlight, index) => {
+    highlightElements.forEach(highlight => {
       const textElement = highlight.querySelector('#highlight') || highlight.querySelector('.highlight-text');
       const text = textElement?.textContent.trim() || '';
       if (!text) return; // Skip if no text is found
@@ -587,16 +480,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Extract location and chapter info
       const location = extractLocation(highlight);
       const chapter = extractChapter(highlight);
-
-      // Debug log for first 3 highlights
-      if (index < 3) {
-        console.log(`Highlight ${index + 1}:`, {
-          text: text.substring(0, 50) + '...',
-          location,
-          chapter,
-          parentHTML: highlight.parentElement?.outerHTML.substring(0, 300)
-        });
-      }
 
       let note = '';
       const nextSibling = highlight.nextElementSibling;
@@ -630,13 +513,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       highlightCount,
       noteCount
     };
-    console.log('📤 Sending data to background:', data);
+    console.log('📤 Sending export to background');
     chrome.runtime.sendMessage({ action: 'sendToNotion', data }, (response) => {
       if (chrome.runtime.lastError) {
-        console.error('❌ Error sending to background:', chrome.runtime.lastError);
+        console.error('❌ Error sending to background');
         sendResponse({ status: 'Error: Failed to send data to background' });
       } else {
-        console.log('✅ Response from background:', response);
+        console.log('Received export response from background');
         sendResponse(response);
       }
     });

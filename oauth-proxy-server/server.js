@@ -16,28 +16,27 @@ const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
 
-// Simple HTML escaping for text content
-function escapeHtml(str) {
-  if (str == null) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+// Exact redirects registered for this Notion integration; do not normalize inputs.
+const ALLOWED_REDIRECT_URIS = new Set([
+  'https://camgnmkmolfidaefoidblkkloimnmalo.chromiumapp.org',
+  'https://camgnmkmolfidaefoidblkkloimnmalo.chromiumapp.org/oauth',
+]);
+
+// OAuth values are opaque strings. Bound their size without rewriting them.
+function isValidOAuthField(value) {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 4096;
 }
 
-// Escape for inclusion inside single-quoted JavaScript string literals
-function jsStringEscape(str) {
-  if (str == null) return '';
-  return String(str)
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, '\\\'')
-    .replace(/"/g, '\\"')
-    .replace(/\r/g, '\\r')
-    .replace(/\n/g, '\\n')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
+function isValidRedirectUri(value) {
+  if (!isValidOAuthField(value) || !/^https?:\/\//i.test(value) || /[\s\\]/.test(value)) {
+    return false;
+  }
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && !value.includes('#');
+  } catch {
+    return false;
+  }
 }
 
 const app = express();
@@ -53,6 +52,12 @@ if (!NOTION_CLIENT_ID || !NOTION_CLIENT_SECRET) {
   console.error('❌ ERROR: NOTION_CLIENT_ID and NOTION_CLIENT_SECRET must be set in environment variables');
   process.exit(1);
 }
+
+// Set cache headers before CORS and body parsing so OAuth errors receive them too.
+app.use('/oauth', (req, res, next) => {
+  res.set({ 'Cache-Control': 'no-store', 'Pragma': 'no-cache' });
+  next();
+});
 
 // CORS configuration - only allow requests from your extension
 app.use(cors({
@@ -90,30 +95,37 @@ app.get('/health', (req, res) => {
  * Exchanges authorization code for access token
  */
 app.post('/oauth/token', async (req, res) => {
+  const controller = new AbortController();
+  let timeoutId;
   try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({
+        error: 'invalid_request',
+        error_description: 'Expected a JSON object'
+      });
+    }
     const { code, redirect_uri } = req.body;
 
     // Validate request
-    if (!code) {
+    if (!isValidOAuthField(code)) {
       return res.status(400).json({
         error: 'invalid_request',
-        error_description: 'Missing authorization code'
+        error_description: 'Invalid or missing authorization code'
       });
     }
 
-    if (!redirect_uri) {
+    if (!isValidRedirectUri(redirect_uri) || !ALLOWED_REDIRECT_URIS.has(redirect_uri)) {
       return res.status(400).json({
         error: 'invalid_request',
-        error_description: 'Missing redirect_uri'
+        error_description: 'Invalid or missing redirect_uri'
       });
     }
-
-    console.log('📝 Token exchange request received');
-    console.log('   Code:', code.substring(0, 10) + '...');
-    console.log('   Redirect URI:', redirect_uri);
 
     // Exchange code for token with Notion
+    // Finish before the extension's ten-second timeout, including response-body reads.
+    timeoutId = setTimeout(() => controller.abort(), 8000);
     const tokenResponse = await fetch('https://api.notion.com/v1/oauth/token', {
+      signal: controller.signal,
       method: 'POST',
       headers: {
         'Authorization': `Basic ${Buffer.from(`${NOTION_CLIENT_ID}:${NOTION_CLIENT_SECRET}`).toString('base64')}`,
@@ -128,19 +140,17 @@ app.post('/oauth/token', async (req, res) => {
     });
 
     if (!tokenResponse.ok) {
-      const errorText = await tokenResponse.text();
-      console.error('❌ Notion token exchange failed:', errorText);
+      await tokenResponse.body?.cancel();
+      console.error('❌ Notion token exchange failed with HTTP status', tokenResponse.status);
       return res.status(tokenResponse.status).json({
         error: 'token_exchange_failed',
-        error_description: errorText
+        error_description: 'Notion rejected the token exchange'
       });
     }
 
     const tokenData = await tokenResponse.json();
 
     console.log('✅ Token exchange successful');
-    console.log('   Workspace:', tokenData.workspace_name);
-    console.log('   Bot ID:', tokenData.bot_id);
 
     // Return token data to extension
     res.json({
@@ -152,89 +162,38 @@ app.post('/oauth/token', async (req, res) => {
       owner: tokenData.owner
     });
 
-  } catch (error) {
-    console.error('❌ Error during token exchange:', error);
+  } catch {
+    if (controller.signal.aborted) {
+      console.error('❌ Notion token exchange timed out');
+      return res.status(504).json({
+        error: 'token_exchange_timeout',
+        error_description: 'Notion token exchange timed out'
+      });
+    }
+    console.error('❌ Error during token exchange');
     res.status(500).json({
       error: 'server_error',
-      error_description: process.env.NODE_ENV === 'production' ? 'An internal server error occurred' : error.message
+      error_description: 'An internal server error occurred'
     });
+  } finally {
+    clearTimeout(timeoutId);
   }
 });
 
-/**
- * OAuth Callback Endpoint (Optional)
- * GET /oauth/callback
- *
- * This endpoint receives the OAuth callback from Notion
- * and redirects back to the extension with the code
- */
+// Retired callback: never reflect or forward authorization codes, state or errors.
 app.get('/oauth/callback', (req, res) => {
-  const { code, state, error } = req.query;
-
-  if (error) {
-    console.error('❌ OAuth error:', error);
-    return res.status(400).send(`
-      <!DOCTYPE html>
-      <html>
-        <head><title>OAuth Error</title></head>
-        <body>
-          <h1>OAuth Error</h1>
-          <p>Error: ${escapeHtml(error)}</p>
-          <p>You can close this window.</p>
-        </body>
-      </html>
-    `);
-  }
-
-  if (!code) {
-    return res.status(400).send(`
-      <!DOCTYPE html>
-      <html>
-        <head><title>OAuth Error</title></head>
-        <body>
-          <h1>OAuth Error</h1>
-          <p>No authorization code received</p>
-          <p>You can close this window.</p>
-        </body>
-      </html>
-    `);
-  }
-
-  // Redirect back to extension
-  // The extension should be listening for this
-  res.send(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>OAuth Success</title>
-        <script>
-          // Send message to extension
-          window.opener.postMessage({
-            type: 'oauth-callback',
-            code: '${jsStringEscape(code)}',
-            state: '${jsStringEscape(state)}'
-          }, '*');
-
-          // Close window after 2 seconds
-          setTimeout(() => {
-            window.close();
-          }, 2000);
-        </script>
-      </head>
-      <body>
-        <h1>✅ Authorization Successful</h1>
-        <p>You can close this window.</p>
-      </body>
-    </html>
-  `);
+  res.status(410).type('text/plain').send(
+    'This OAuth callback is no longer supported. Start login from the extension.'
+  );
 });
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error('❌ Server error:', err);
-  res.status(500).json({
-    error: 'server_error',
-    error_description: process.env.NODE_ENV === 'production' ? 'An internal server error occurred' : err.message
+  console.error('❌ Proxy request failed');
+  const isClientError = Number.isInteger(err.status) && err.status >= 400 && err.status < 500;
+  res.status(isClientError ? err.status : 500).json({
+    error: isClientError ? 'invalid_request' : 'server_error',
+    error_description: isClientError ? 'Invalid request' : 'An internal server error occurred'
   });
 });
 
@@ -247,5 +206,5 @@ const server = app.listen(PORT, () => {
   console.log('\n📝 Endpoints:');
   console.log(`   GET  /health         - Health check`);
   console.log(`   POST /oauth/token    - Token exchange`);
-  console.log(`   GET  /oauth/callback - OAuth callback (optional)`);
+  console.log(`   GET  /oauth/callback - Retired callback (410)`);
 });

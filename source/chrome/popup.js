@@ -392,7 +392,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else {
           spinner.classList.add('hidden');
           showToast(response.status);
-          console.log('Export response:', response.status);
 
           // Seed engagement SRS and check for in-app prompt
           if (!response.status.startsWith('Error')) {

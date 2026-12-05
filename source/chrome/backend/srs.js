@@ -199,7 +199,7 @@ export async function cacheHighlights({ title, author, highlights, notionPageId 
     }
 
     await saveVault(vault);
-    console.log(`[SRS] Cached ${newCount} new highlights from "${title}" (${Object.keys(vault.highlights).length} total in vault)`);
+    console.log(`[SRS] Cached ${newCount} new highlights (${Object.keys(vault.highlights).length} total in vault)`);
     return newCount;
 }
 
