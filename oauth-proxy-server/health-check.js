@@ -297,4 +297,50 @@ test('OAuth proxy endpoints', { timeout: 10_000 }, async (t) => {
     });
   }
 
+  await t.test('limits token requests without blocking health or preflight', async () => {
+    let limited;
+    for (let attempt = 0; attempt <= 100; attempt++) {
+      const response = await fetch(baseUrl + '/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      if (response.status === 429) {
+        limited = response;
+        break;
+      }
+      assert.equal(response.status, 400);
+      await response.body.cancel();
+    }
+    assert.ok(limited, 'token requests should reach the process limit');
+    assert.equal((await limited.json()).error, 'rate_limited');
+    assert.equal(limited.headers.get('cache-control'), 'no-store');
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+
+    const spoofed = await fetch(baseUrl + '/oauth/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.0.113.42',
+      },
+      body: '{}',
+    });
+    assert.equal(spoofed.status, 429);
+    await spoofed.body.cancel();
+
+    const health = await fetch(baseUrl + '/health');
+    assert.equal(health.status, 200);
+    await health.body.cancel();
+
+    const preflight = await fetch(baseUrl + '/oauth/token', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'chrome-extension://test-extension',
+        'Access-Control-Request-Method': 'POST',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    await preflight.body?.cancel();
+  });
+
 });

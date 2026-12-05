@@ -87,7 +87,16 @@ rule when deploying source changes and verify the resulting response headers.
 **Published and verified against production on 2026-12-04.** Use
 Vercel's native Firewall rate limiting so counters survive function restarts
 and are shared across function instances within a Vercel region. This does
-not require an application dependency or a separate counter database.
+not require a separate counter database.
+
+The token route also uses `express-rate-limit` before JSON parsing: at most
+100 requests per minute per client IP and server process. It returns JSON
+HTTP 429 with `Retry-After` when exceeded. This bounds traffic to a running
+process, but its in-memory counters are not shared between serverless
+instances. Keep the Vercel Firewall rule below for production-wide coverage;
+other hosts still need an equivalent shared ingress limit. If a deployment
+uses a reverse proxy, configure trusted client IP handling at that ingress
+instead of trusting caller-supplied forwarding headers in this app.
 
 In the Vercel project serving this proxy, open **Firewall → Rules → Project
 rules → Add Rule** and configure the following settings:

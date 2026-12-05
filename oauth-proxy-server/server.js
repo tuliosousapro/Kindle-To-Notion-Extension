@@ -14,6 +14,7 @@
 
 const express = require('express');
 const cors = require('cors');
+const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
 // Exact redirects registered for this Notion integration; do not normalize inputs.
@@ -77,7 +78,17 @@ app.use(cors({
   credentials: true
 }));
 
-app.use(express.json());
+// Bound requests to this process. Vercel's Firewall supplies the shared edge limit.
+const tokenLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => res.status(429).json({
+    error: 'rate_limited',
+    error_description: 'Too many OAuth requests; try again later'
+  })
+});
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -94,7 +105,7 @@ app.get('/health', (req, res) => {
  *
  * Exchanges authorization code for access token
  */
-app.post('/oauth/token', async (req, res) => {
+app.post('/oauth/token', tokenLimiter, express.json(), async (req, res) => {
   const controller = new AbortController();
   let timeoutId;
   try {
