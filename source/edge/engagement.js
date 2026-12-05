@@ -1,3 +1,4 @@
+/* exported seedEngagement, checkEngagement, recordEngagementShown, snoozeEngagement, dismissEngagement, copyShareLink */
 // ========================================
 // Engagement System — SRS-based Review & Share Prompts
 // ========================================

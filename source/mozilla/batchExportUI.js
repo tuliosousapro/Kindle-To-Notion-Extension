@@ -13,7 +13,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const batchSuccessCount = document.getElementById('batchSuccessCount');
   const batchFailCount = document.getElementById('batchFailCount');
   const cancelBatchBtn = document.getElementById('cancelBatchBtn');
-  const exportPanel = document.getElementById('export-panel');
 
   let isBatchRunning = false;
   let batchCancelled = false;

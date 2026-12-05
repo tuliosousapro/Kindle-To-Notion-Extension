@@ -15,7 +15,7 @@ interface ChangelogEntry {
 function parseChangelog(markdown: string): ChangelogEntry[] {
   const entries: ChangelogEntry[] = [];
   const versionRegex = /^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})/;
-  const sections = markdown.split(/\r?\n## \[ /);
+  const sections = markdown.split(/(?=^## \[)/m);
   
   // Custom titles matching the old hardcoded ones for flavor
   const titleMap: Record<string, string> = {
@@ -25,10 +25,8 @@ function parseChangelog(markdown: string): ChangelogEntry[] {
     "1.6.0": "Initial Public Release"
   };
 
-  // Process each section that corresponds to a release
-  // (index 0 is the prologue: "# Changelog...")
-  for (let i = 1; i < sections.length; i++) {
-    const rawSection = '## [' + sections[i];
+  // Process each section that corresponds to a release.
+  for (const rawSection of sections) {
     const lines = rawSection.split('\n');
     const firstLine = lines[0];
     const match = firstLine.match(versionRegex);
@@ -53,12 +51,7 @@ function parseChangelog(markdown: string): ChangelogEntry[] {
       const trimmed = line.trim();
       // Extract bullet points
       if (trimmed.startsWith('- ')) {
-        // Strip markdown bold if present, actually let's keep the "**" inside 
-        // since the old page didn't use react-markdown it will render text exactly.
-        // Actually the old data didn't have bold markdown in it. If there is, we might 
-        // want to strip or render html. Let's see if we should strip markdown bold just in case:
-        let text = trimmed.substring(2).trim();
-        let text = trimmed.substring(2).trim().replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1').replace(/\[(.*?)\]\(.*?\)/g, '$1');
+        const text = trimmed.substring(2).trim().replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1').replace(/\[(.*?)\]\(.*?\)/g, '$1');
         changes.push(text);
       }
     }

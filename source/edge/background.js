@@ -34,7 +34,7 @@ async function loadCustomI18n() {
       } else {
         customMessages = null;
       }
-    } catch (e) {
+    } catch {
       customMessages = null;
     }
   } else {
@@ -78,8 +78,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // ========================================
-import { OAUTH_CONFIG, getOAuthRedirectUri, generateRandomState, buildAuthorizationUrl } from './oauth-config.js';
-import { initSRS, cacheHighlights, handleReviewAlarm, getDailyReview, markReviewed, getStats, getStarred, updateSettings, clearVault, SRS_ALARM } from './backend/srs.js';
+import { OAUTH_CONFIG, getOAuthRedirectUri, buildAuthorizationUrl } from './oauth-config.js';
+import { initSRS, cacheHighlights, handleReviewAlarm, getDailyReview, markReviewed, getStats, getStarred, updateSettings, clearVault } from './backend/srs.js';
 
 // Load OAuth configuration from storage (allows overriding defaults)
 async function loadOAuthConfig() {
@@ -292,7 +292,7 @@ function createHighlightBlock(highlight) {
 
 // Helper function to create bookmark block
 function createBookmarkBlock(bookmark) {
-  const { location, chapter } = bookmark;
+  const { location } = bookmark;
 
   let content = 'Bookmark';
   if (location) {
@@ -846,7 +846,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           for (let i = 0; i < allBlocks.length; i++) {
             // Check if this is the count block (paragraph with highlight/note count)
             if (allBlocks[i]?.type === 'paragraph' &&
-              allBlocks[i].paragraph?.rich_text?.[0]?.text?.content?.match(/\d+\s*Destaque/)) {
+              allBlocks[i].paragraph?.rich_text?.[0]?.text?.content?.match(/^\d+\s*(?:Highlight|Destaque|Subrayado|Surlignage|Evidenziazione|Markierung|件のハイライト)/i)) {
               countBlockId = allBlocks[i].id;
               console.log('Found count block at index:', i);
               continue;
@@ -893,10 +893,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
           chrome.runtime.sendMessage({ action: 'progress', status: getBgMessage('bgProgressAppendingHighlights', [newHighlights.length.toString()]) });
 
+          // Use chapter grouping for new highlights
+          const newBlocksToAppend = generateBlocksWithChapterGrouping(newHighlights, bookmarks || []);
+          console.log(`Generated ${newBlocksToAppend.length} blocks for ${newHighlights.length} highlights`);
+
+          for (let i = 0; i < newBlocksToAppend.length; i += 100) {
+            const batch = newBlocksToAppend.slice(i, i + 100);
+            console.log(`Appending batch ${Math.floor(i / 100) + 1} of ${Math.ceil(newBlocksToAppend.length / 100)} with ${batch.length} blocks`);
+            let appendResponse;
+            try {
+              appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
+                method: 'PATCH',
+                headers: {
+                  'Authorization': `Bearer ${token}`,
+                  'Content-Type': 'application/json',
+                  'Notion-Version': '2025-09-03'
+                },
+                body: JSON.stringify({ children: batch })
+              });
+              if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
+            } catch (appendError) {
+              console.error('Append failed');
+              sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
+              return;
+            }
+          }
           // Update count block if it exists
           if (countBlockId) {
             const totalHighlights = existingHighlights.length + newHighlights.length;
-            const totalNotes = highlights.filter(h => h.note).length;
+            const totalNotes = existingHighlights.filter(h => h.note).length + newHighlights.filter(h => h.note?.trim()).length;
             console.log('Updating count block with', totalHighlights, 'highlights and', totalNotes, 'notes');
 
             try {
@@ -929,32 +954,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
           }
 
-          // Use chapter grouping for new highlights
-          const newBlocksToAppend = generateBlocksWithChapterGrouping(newHighlights, bookmarks || []);
-          console.log(`Generated ${newBlocksToAppend.length} blocks for ${newHighlights.length} highlights`);
-
-          for (let i = 0; i < newBlocksToAppend.length; i += 100) {
-            const batch = newBlocksToAppend.slice(i, i + 100);
-            console.log(`Appending batch ${Math.floor(i / 100) + 1} of ${Math.ceil(newBlocksToAppend.length / 100)} with ${batch.length} blocks`);
-            let appendResponse;
-            try {
-              appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
-                method: 'PATCH',
-                headers: {
-                  'Authorization': `Bearer ${token}`,
-                  'Content-Type': 'application/json',
-                  'Notion-Version': '2025-09-03'
-                },
-                body: JSON.stringify({ children: batch })
-              });
-              if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
-            } catch (appendError) {
-              console.error('Append failed');
-              sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
-              return;
-            }
-          }
           console.log('All append batches completed successfully');
+          cacheHighlights({ title, author, highlights: newHighlights, notionPageId: pageId })
+            .catch(() => console.warn('[SRS] Failed to cache highlights'));
           sendResponse({ status: getBgMessage('bgStatusUpdatedBook', [newHighlights.length.toString(), newHighlights.filter(h => h.note).length.toString()]) });
           return;
         }
@@ -965,8 +967,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const allChildren = generateBlocksWithChapterGrouping(highlights, bookmarks || []);
         console.log(`Generated ${allChildren.length} blocks for ${highlights.length} highlights`);
 
-        // Count block with language-neutral format
-        // If matching this block in the future, use regex: /\d+\s*(?:Highlight|Destaque|Subrayado|Surlignage|Evidenziazione|ハイライト)/i
+        // Count block uses the user's locale; recognize all supported labels on updates.
         const countBlock = {
           type: 'paragraph',
           paragraph: {

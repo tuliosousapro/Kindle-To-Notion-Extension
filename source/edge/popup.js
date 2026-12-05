@@ -20,8 +20,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // DOM Elements
   const tabExportBtn = document.getElementById('tab-export-btn');
   const tabSettingsBtn = document.getElementById('tab-settings-btn');
-  const exportPanel = document.getElementById('export-panel');
-  const settingsPanel = document.getElementById('settings-panel');
 
   const tokenInput = document.getElementById('token');
   const databaseIdInput = document.getElementById('databaseId');
@@ -84,7 +82,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     'read.amazon.com', 'read.amazon.ca', 'read.amazon.co.uk',
     'read.amazon.de', 'read.amazon.fr', 'read.amazon.es',
     'read.amazon.it', 'read.amazon.co.jp', 'read.amazon.com.au',
-    'read.amazon.in', 'read.amazon.com.mx', 'read.amazon.com.br'
+    'read.amazon.in', 'read.amazon.com.mx', 'read.amazon.com.br', 'ler.amazon.com.br'
   ];
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -94,9 +92,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         amazonStatusDot.classList.add('connected');
       }
     }
-  } catch (e) { /* ignore */ }
-
-  // ... (version loading code) ...
+  } catch { /* ignore */ }
 
   // Connect with Notion
   connectButton.addEventListener('click', () => {
@@ -114,6 +110,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (response && response.success) {
         showToast(window.I18n.getMessage("toastConnectedNotion"));
+        tokenInput.value = ''; // The worker saved the new OAuth token; discard any stale input.
         updateOAuthUI(true, response.workspace_name);
         notionStatusDot.classList.add('connected');
         // Auto-fetch databases after successful OAuth
@@ -148,6 +145,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       connectedBadge.classList.add('hidden');
       manualTokenGroup.classList.remove('hidden');
       databaseIdGroup.style.display = '';
+      databasePickerGroup.style.display = 'none';
       document.querySelector('.divider-text').classList.remove('hidden');
       manualSetupToggle.classList.add('hidden');
     }
@@ -227,18 +225,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Show picker, hide manual input
       databasePickerGroup.style.display = '';
       databaseIdGroup.style.display = 'none';
-
-      // When user changes selection, update the databaseId input
-      databasePicker.addEventListener('change', () => {
-        const selectedId = databasePicker.value;
-        if (selectedId) {
-          databaseIdInput.value = selectedId;
-        }
-      });
     });
   }
 
-  // ... (rest of the existing code) ...
+  databasePicker.addEventListener('change', () => {
+    if (databasePicker.value) databaseIdInput.value = databasePicker.value;
+  });
 
   // Load version
   fetch(chrome.runtime.getURL('manifest.json'))
@@ -317,6 +309,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(databaseId)) {
+      databaseId = databaseId.replace(/-/g, '');
+      databaseIdInput.value = databaseId;
+    }
+
+    if (!titleProperty || !authorProperty) {
+      showToast(window.I18n.getMessage('onboardingToastFillProperties'));
+      return;
+    }
+
     // Validation — skip token check if OAuth is active
     const isOAuth = connectedBadge && !connectedBadge.classList.contains('hidden');
     if (!token && !isOAuth) {
@@ -335,7 +337,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Save settings
-    chrome.storage.local.set({ token, databaseId, titleProperty, authorProperty, kindleRegion, ui_language }, async () => {
+    const settings = { databaseId, titleProperty, authorProperty, kindleRegion, ui_language };
+    // A blank manual field must not overwrite the token just saved by OAuth.
+    if (token || !isOAuth) settings.token = token;
+    chrome.storage.local.set(settings, async () => {
       notionStatusDot.classList.add('connected');
 
       // Re-apply translations immediately if language changed
@@ -430,7 +435,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let reviewQueue = [];
   let reviewIndex = 0;
-  let totalReviewCount = 0;
+  let reviewInFlight = false;
   let starredMode = false;
   let starredHighlights = [];
   let starredIndex = 0;
@@ -456,7 +461,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       reviewQueue = Array.isArray(queue) ? queue : [];
-      totalReviewCount = reviewQueue.length;
       reviewIndex = 0;
 
       if (reviewQueue.length === 0) {
@@ -580,7 +584,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function handleReviewAction(action) {
     const h = reviewQueue[reviewIndex];
-    if (!h || starredMode) return;
+    if (!h || starredMode || reviewInFlight) return;
+    reviewInFlight = true;
 
     const card = document.getElementById('reviewCard');
     card.classList.add('card-exit');
@@ -590,7 +595,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       action: 'srs_markReviewed',
       highlightId: h.id,
       reviewAction: action
-    }, () => {
+    }, (result) => {
+      if (chrome.runtime.lastError || !result || result.error) {
+        reviewInFlight = false;
+        card.classList.remove('card-exit');
+        showToast(chrome.runtime.lastError?.message || result?.error || 'Review could not be saved. Please try again.');
+        return;
+      }
       // Refresh stats
       chrome.runtime.sendMessage({ action: 'srs_getStats' }, (stats) => {
         if (stats && !stats.error) {
@@ -598,13 +609,13 @@ document.addEventListener('DOMContentLoaded', async () => {
           document.getElementById('starredCount').textContent = stats.starredCount || 0;
         }
       });
+      // Advance only after persistence succeeds, once per reviewed card.
+      setTimeout(() => {
+        reviewInFlight = false;
+        if (reviewQueue[reviewIndex]?.id === h.id) reviewIndex++;
+        renderCurrentCard();
+      }, 350);
     });
-
-    // Advance to next card after animation
-    setTimeout(() => {
-      reviewIndex++;
-      renderCurrentCard();
-    }, 350);
   }
 
   document.getElementById('reviewDismiss').addEventListener('click', () => handleReviewAction('dismiss'));

@@ -31,6 +31,8 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
     let stored;
     let requests;
     let scenario;
+    let existingCountText;
+    let existingBlocks;
     let storageActivity = { reads: 0, writes: 0, removes: 0 };
     let loginAttempts = 0;
     const extensionRoot = browser === 'mozilla'
@@ -72,8 +74,8 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       }
       if (url.includes('/children?')) {
         if (scenario === 'blocks-http') return response(privateText, false);
-        return response({ results: [
-          { type: 'paragraph', id: `${privateText}_COUNT`, paragraph: { rich_text: [{ text: { content: '1 Destaque' } }] } },
+        return response({ results: existingBlocks || [
+          { type: 'paragraph', id: `${privateText}_COUNT`, paragraph: { rich_text: [{ text: { content: existingCountText } }] } },
           { type: 'paragraph', paragraph: { rich_text: [{ text: { content: privateText } }] } },
           ...(scenario === 'duplicate' ? [
             { type: 'quote', quote: { rich_text: [{ text: { content: exportData.highlights[0].text } }] } },
@@ -130,6 +132,8 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       requests = [];
       logs = [];
       scenario = 'create';
+      existingCountText = '1 Destaque';
+      existingBlocks = null;
       storageActivity = { reads: 0, writes: 0, removes: 0 };
       loginAttempts = 0;
     });
@@ -168,6 +172,7 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
           const appended = requests.find(request => request.url.endsWith('/children'));
           assert.ok(appended.body.includes(exportData.highlights[0].text));
           assert.ok(appended.body.includes(exportData.highlights[0].note));
+          assert.equal(Object.values(stored.srs_vault.highlights)[0].text, exportData.highlights[0].text);
         } else {
           assert.equal(result.status, 'bgStatusExportSuccess');
           const created = JSON.parse(requests.find(request => request.url.endsWith('/pages')).body);
@@ -197,6 +202,43 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       await setImmediate();
       return result;
     };
+    for (const locale of ['de', 'en', 'es', 'fr', 'hi', 'it', 'ja', 'pt_BR']) {
+      await t.test(`updates an existing ${locale} count block`, async () => {
+        scenario = 'update';
+        const messages = JSON.parse(readFileSync(new URL(`${browser}/_locales/${locale}/messages.json`, sourceRoot)));
+        existingCountText = messages.bgCountBlock.message.replace('$HIGHLIGHTS$', '1').replace('$NOTES$', '0');
+        const result = await send({ action: 'sendToNotion', data: exportData });
+        assert.equal(result.status, 'bgStatusUpdatedBook');
+        const countUpdate = requests.find(request => request.method === 'PATCH' && request.url.endsWith('_COUNT'));
+        assert.ok(countUpdate, 'Existing count block should be updated');
+        assert.equal(JSON.parse(countUpdate.body).paragraph.rich_text[0].text.content, 'bgCountBlock');
+      });
+    }
+    await t.test('counts existing and new notes only after append succeeds', async t => {
+      scenario = 'update';
+      existingBlocks = [
+        { type: 'paragraph', id: 'summary_COUNT', paragraph: { rich_text: [{ text: { content: '2 Highlight(s) | 2 Note(s)' } }] } },
+        ...['old one', 'old two'].flatMap(text => [
+          { type: 'quote', quote: { rich_text: [{ text: { content: text } }] } },
+          { type: 'callout', callout: { rich_text: [{}, {}, { text: { content: 'old note' } }] } },
+        ]),
+      ];
+      t.mock.method(chrome.i18n, 'getMessage', (key, values) => key === 'bgCountBlock' ? values.join('/') : key);
+      await send({ action: 'sendToNotion', data: { ...exportData, highlights: [
+        { text: 'old one', note: 'old note' },
+        { text: 'new one', note: 'new note' },
+      ] } });
+      const countIndex = requests.findIndex(r => r.url.endsWith('summary_COUNT'));
+      const appendIndex = requests.findIndex(r => r.method === 'PATCH' && r.url.endsWith('/children'));
+      assert.ok(countIndex > appendIndex && appendIndex >= 0);
+      assert.equal(JSON.parse(requests[countIndex].body).paragraph.rich_text[0].text.content, '3/3');
+    });
+    await t.test('does not increase the count after a rejected append', async () => {
+      scenario = 'append-http';
+      const result = await send({ action: 'sendToNotion', data: exportData });
+      assert.match(result.status, /^Error:/);
+      assert.ok(!requests.some(r => r.url.endsWith('_COUNT')));
+    });
     const manifest = JSON.parse(readFileSync(new URL(`${browser}/manifest.json`, sourceRoot)));
     const notebookOrigins = manifest.content_scripts[0].matches.map(pattern => new URL(pattern).origin);
     const storeOrigins = manifest.host_permissions.filter(pattern => pattern.startsWith('https://www.amazon.')).map(pattern => new URL(pattern).origin);

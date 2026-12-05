@@ -93,16 +93,6 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
     expectPrivateLogs();
   });
 
-  test('parses chapter and bookmark content without diagnostic snippets', () => {
-    const context = loadScript('contentScript.js');
-    const parsed = context.parseChapterDataFromHTML(`<title>${privateValues.title}</title>${notebook}`);
-    expect(parsed.chapterMap[privateValues.text]).toBe(privateValues.chapter);
-    expect(parsed.bookmarks).toEqual([expect.objectContaining({ text: privateValues.bookmark, chapter: privateValues.chapter })]);
-    const fallback = context.parseChapterDataFromHTML(`<h2 class="chapter-title">${privateValues.chapter}</h2>`);
-    expect(fallback).toEqual({ chapterMap: {}, bookmarks: [] });
-    expectPrivateLogs();
-  });
-
   test.each([false, true])('does not log private response or transport errors (transport=%s)', transportError => {
     chrome.runtime.sendMessage.mockImplementation((message, callback) => {
       if (transportError) chrome.runtime.lastError = { message: privateValues.error };

@@ -210,108 +210,6 @@ function extractChapter(highlightElement) {
   return '';
 }
 
-// Helper function to parse chapter and bookmark data from HTML string
-function parseChapterDataFromHTML(html) {
-  console.log('🔬 Parsing HTML for chapter and bookmark data...');
-  console.log('📊 HTML length:', html.length);
-
-  // Create a temporary DOM parser
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
-
-  const chapterMap = {}; // Maps highlight text to chapter name
-  const bookmarks = [];
-
-  // Extract chapters and their associated highlights
-  // New UI structure: .notebook-chapter with .notebook-chapter--title
-  const chapterElements = doc.querySelectorAll('.notebook-chapter');
-
-  console.log(`📚 Found ${chapterElements.length} chapter elements in fetched HTML`);
-
-  // Return empty results if no chapter structure is present
-  if (chapterElements.length === 0) {
-    console.warn('❌ No chapter structure detected in HTML');
-    return { chapterMap, bookmarks };
-  }
-
-  chapterElements.forEach(chapterEl => {
-    try {
-      // Get chapter title
-      const chapterTitleEl = chapterEl.querySelector('.notebook-chapter--title');
-      if (!chapterTitleEl) return;
-
-      const chapterName = chapterTitleEl.textContent.trim();
-
-      // Skip non-chapter headings
-      const excludedHeadings = [
-        'Livros com notas em sua biblioteca',
-        'Books with notes in your library',
-        'Libros con notas en tu biblioteca',
-        'Livres avec des notes dans votre bibliothèque',
-        'Bücher mit Notizen in deiner Bibliothek',
-        'あなたのライブラリのメモ付き書籍'
-      ];
-
-      if (excludedHeadings.includes(chapterName)) {
-        return;
-      }
-
-      // Find all highlights within this chapter
-      // Look for sibling elements after the chapter heading
-      let currentElement = chapterEl.nextElementSibling;
-      let highlightCount = 0;
-
-      while (currentElement && !currentElement.classList.contains('notebook-chapter')) {
-        // Check if this is a highlight item
-        if (currentElement.classList.contains('notebook-editable-item')) {
-          // Check if it's a bookmark
-          const titleElement = currentElement.querySelector('.grouped-annotation_title');
-          if (titleElement) {
-            const titleText = titleElement.textContent.trim();
-
-            // Check if it's a bookmark
-            if (titleText.match(/^(bookmarks|favoritos)/i)) {
-              const pageMatch = titleText.match(/(page|página)\s*(\d+)/i);
-              const location = pageMatch ?
-                `${pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1)} ${pageMatch[2]}` : '';
-              const textElement = currentElement.querySelector('.notebook-editable-item-black');
-              const text = textElement ? textElement.textContent.trim().substring(0, 100) : '';
-
-              bookmarks.push({
-                type: 'bookmark',
-                location,
-                chapter: chapterName,
-                text
-              });
-            }
-          } else {
-            // This is a regular highlight
-            const highlightTextEl = currentElement.querySelector('#highlight, .kp-notebook-highlight, .notebook-editable-item-black');
-            if (highlightTextEl) {
-              const highlightText = highlightTextEl.textContent.trim();
-              if (highlightText) {
-                chapterMap[highlightText] = chapterName;
-                highlightCount++;
-              }
-            }
-          }
-        }
-
-        currentElement = currentElement.nextElementSibling;
-      }
-
-      console.log(`  ✅ Mapped ${highlightCount} highlights to chapter`);
-    } catch {
-      console.warn('Error processing chapter element');
-    }
-  });
-
-  console.log(`✅ Parsing complete. Mapped ${Object.keys(chapterMap).length} highlights to chapters`);
-  console.log(`✅ Found ${bookmarks.length} bookmarks`);
-
-  return { chapterMap, bookmarks };
-}
-
 // Helper function to extract bookmarks
 function extractBookmarks() {
   const bookmarks = [];
@@ -398,9 +296,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const title = document.querySelector('h3.kp-notebook-metadata')?.textContent.trim() ||
                  document.querySelector('.kp-notebook-title')?.textContent.trim() ||
                  'Unknown Title';
-    const author = document.querySelector('p.a-spacing-none.a-spacing-top-micro.a-size-base.a-color-secondary.kp-notebook-selectable.kp-notebook-metadata')?.textContent.trim() ||
-                  document.querySelector('.kp-notebook-author')?.textContent.trim() ||
-                  'Unknown Author';
+    let author;
+    const authorEls = document.querySelectorAll('p.kp-notebook-metadata');
+    if (authorEls.length >= 2) {
+      author = authorEls[1].textContent.trim() || 'Unknown Author';
+    } else {
+      author = document.querySelector('p.a-spacing-none.a-spacing-top-micro.a-size-base.a-color-secondary.kp-notebook-selectable.kp-notebook-metadata')?.textContent.trim() ||
+               document.querySelector('.kp-notebook-author')?.textContent.trim() ||
+               'Unknown Author';
+    }
 
     // Extract Amazon store link for the current book (supporting all regions)
     // First, try to get ASIN from URL and construct proper regional link

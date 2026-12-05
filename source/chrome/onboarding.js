@@ -3,14 +3,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.I18n.applyToDOM();
 
   // DOM Elements
-  const onboardingContainer = document.getElementById('onboarding-container');
   const progressFill = document.getElementById('progress-fill');
-  const highlightOverlay = document.getElementById('highlight-overlay');
-  const guideTooltip = document.getElementById('guide-tooltip');
-  const tooltipTitle = document.getElementById('tooltip-title');
-  const tooltipDescription = document.getElementById('tooltip-description');
-  const tooltipNext = document.getElementById('tooltip-next');
-  const tooltipSkip = document.getElementById('tooltip-skip');
 
   // Step Elements
   const steps = document.querySelectorAll('.onboarding-step');
@@ -39,7 +32,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // State
   let currentStep = 1;
-  let guideCompleted = false;
 
   // Initialize onboarding
   initializeOnboarding();
@@ -270,8 +262,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Complete onboarding
   function completeOnboarding() {
-    guideCompleted = true;
-
     // Mark onboarding as completed
     chrome.storage.local.set({ onboardingCompleted: true }, () => {
       // Redirect to main popup
@@ -281,10 +271,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Validate and save settings, then redirect to main popup with guided tour
   function validateAndSaveSettings() {
-    const token = tokenInput.value;
+    const token = tokenInput.value.trim();
+    if (!token) {
+      showToast(window.I18n.getMessage('toastEnterToken'), 'error');
+      return;
+    }
     let databaseId = databaseIdInput.value.trim();
-    const titleProperty = titlePropertyInput.value;
-    const authorProperty = authorPropertyInput.value;
+    const titleProperty = titlePropertyInput.value.trim();
+    const authorProperty = authorPropertyInput.value.trim();
 
     // Database ID URL pattern extraction
     const urlPattern = /([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})/i;

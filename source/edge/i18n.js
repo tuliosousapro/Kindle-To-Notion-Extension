@@ -27,7 +27,7 @@ function setSafeHTML(element, htmlString) {
               const url = new URL(sanitizedHref, window.location.href);
               const allowedProtocols = ['http:', 'https:', 'chrome-extension:', 'moz-extension:', 'edge-extension:'];
               isAllowedProtocol = allowedProtocols.includes(url.protocol);
-            } catch (e) {
+            } catch {
               // If it's not a valid URL (e.g., a relative path), we check if it starts with a valid character and no malicious protocol
               isAllowedProtocol = /^(?:[a-zA-Z0-9\-_.!~*'();/?:@&=+$,]|%[0-9a-fA-F]{2})+$/.test(sanitizedHref) && !/^[a-z0-9]+:/i.test(sanitizedHref);
             }
@@ -105,9 +105,13 @@ window.I18n = {
         if (!Array.isArray(substitutions)) {
           substitutions = [substitutions];
         }
-        // Replace placeholders $1$, $2$, etc.
-        substitutions.forEach((sub, i) => {
-          msg = msg.replace(new RegExp(`\\$${i + 1}\\$`, 'g'), sub);
+        // Resolve Chrome's named placeholders as well as legacy positional ones.
+        const placeholders = this.customMessages[key].placeholders || {};
+        msg = msg.replace(/\$([\w]+)\$/g, (match, name) => {
+          const definition = Object.entries(placeholders).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
+          const position = /^\$(\d+)\$?$/.exec(definition?.content || '$' + name);
+          const value = position ? substitutions[Number(position[1]) - 1] : undefined;
+          return value === undefined ? match : String(value);
         });
       }
       return msg;
