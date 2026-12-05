@@ -29,5 +29,9 @@
     "jest": "^30.5.1",
     "jest-environment-jsdom": "^30.5.2",
     "jsdom": "^31.0.1"
+  },
+  "overrides": {
+    "glob": "15.0.0",
+    "minimatch": "11.0.10"
   }
 }

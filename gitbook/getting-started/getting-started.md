@@ -43,7 +43,7 @@ layout:
      * **Database Id:** `f7979b5axerequinha2f8fa`
 3. **Open the extension's pop-up (click the extension icon in Chrome).**
 4. **Enter:**
-   * **Notion API Token**: Your integration token. (e.g., `ntn_300224xerequinhadepilada7Xm`).
+   * **Notion API Token**: Paste your integration token (placeholder: `YOUR_NOTION_INTEGRATION_TOKEN`).
    * **Notion Database ID**: Found in the database URL (e.g., `f7979b5axerequinha2f8fa`).
    * **Title Property Name**: The exact name of your database's title property (e.g., `Título do Livro`).
    *   **Author Property Name**: The exact name of your database's author property (e.g., `Autor`).

@@ -41,8 +41,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           batchExportSection.classList.add('hidden');
         }
       }
-    } catch (e) {
-      console.error("Error checking library page:", e);
+    } catch {
+      console.error("Error checking library page");
     }
   }
 
@@ -115,7 +115,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               
               if (isRateLimited && retryCount < maxRetries) {
                 retryCount++;
-                console.warn(`Rate limit hit for ${book.title}. Retrying ${retryCount}/${maxRetries} after backoff...`);
+                console.warn(`Export rate limit hit. Retrying ${retryCount}/${maxRetries} after backoff...`);
                 currentDelay += 2000; // Increase delay significantly to backoff
                 batchCurrentBook.textContent = `${book.title} (Rate limit wait...)`;
                 // Add immediate inline delay for the retry
@@ -123,7 +123,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               } else {
                 failCount++;
                 batchFailCount.textContent = failCount;
-                console.warn(`Failed to export ${book.title}:`, result.error);
+                console.warn("Failed to export book");
                 break; // Break retry loop on permanent failure
               }
             }
@@ -142,8 +142,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         cancelBatchBtn.classList.add('secondary-button');
 
       });
-    } catch (err) {
-      console.error("Batch export error:", err);
+    } catch {
+      console.error("Batch export error");
       showToast("An error occurred during batch export.");
       resetBatchUI();
     }

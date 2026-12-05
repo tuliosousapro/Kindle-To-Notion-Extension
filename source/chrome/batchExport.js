@@ -40,8 +40,8 @@ function scanLibrary() {
           url: window.location.origin + window.location.pathname + '?asin=' + asin
         });
       }
-    } catch (err) {
-      console.warn("Error scanning book element:", err);
+    } catch {
+      console.warn("Error scanning book element");
     }
   });
 
@@ -181,7 +181,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse(notionResp || { status: "Done" });
         });
       } catch (err) {
-        console.error("Error in batch export item processing:", err);
+        console.error("Error in batch export item processing");
         sendResponse({ success: false, error: err.message });
       }
     });
