@@ -16,6 +16,18 @@ async function fetchWithTimeout(url, options = {}, timeout = 10000, readResponse
   }
 }
 
+async function fetchNotionWithTimeout(url, options = {}) {
+  return fetchWithTimeout(url, options, 10000, async response => {
+    const body = await response.text();
+    return {
+      ok: response.ok,
+      status: response.status,
+      text: async () => body,
+      json: async () => JSON.parse(body)
+    };
+  });
+}
+
 // ========================================
 // OAuth Configuration and Handlers
 // ========================================
@@ -156,31 +168,44 @@ async function exchangeCodeForToken(code, state, savedState) {
 // Search for databases in Notion workspace
 async function searchNotionDatabases(token) {
   try {
-    const response = await fetchWithTimeout('https://api.notion.com/v1/search', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'Notion-Version': '2025-09-03'
-      },
-      body: JSON.stringify({
-        filter: {
-          value: 'data_source',
-          property: 'object'
+    const results = [];
+    let startCursor;
+    let searchData;
+    do {
+      const response = await fetchNotionWithTimeout('https://api.notion.com/v1/search', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Notion-Version': '2025-09-03'
         },
-        sort: {
-          direction: 'descending',
-          timestamp: 'last_edited_time'
-        }
-      })
-    });
+        body: JSON.stringify({
+          filter: {
+            value: 'data_source',
+            property: 'object'
+          },
+          sort: {
+            direction: 'descending',
+            timestamp: 'last_edited_time'
+          },
+          ...(startCursor ? { start_cursor: startCursor } : {})
+        })
+      });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Failed to search databases: ${errorText}`);
-    }
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Failed to search databases: ${errorText}`);
+      }
 
-    return await response.json();
+      searchData = await response.json();
+      results.push(...(searchData.results || []));
+      if (searchData.has_more && !searchData.next_cursor) {
+        throw new Error('Database search returned more results without a cursor');
+      }
+      startCursor = searchData.has_more ? searchData.next_cursor : undefined;
+    } while (startCursor);
+
+    return { ...searchData, results };
   } catch (error) {
     console.error('Database search error:', error);
     throw error;
@@ -786,7 +811,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         let searchResponse;
         try {
           // Notion API 2025-09-03: Use /v1/data_sources for querying
-          searchResponse = await fetchWithTimeout('https://api.notion.com/v1/data_sources/' + databaseId + '/query', {
+          searchResponse = await fetchNotionWithTimeout('https://api.notion.com/v1/data_sources/' + databaseId + '/query', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${token}`,
@@ -819,7 +844,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           do {
             let blocksResponse;
             try {
-              blocksResponse = await fetchWithTimeout('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + startCursor : ''), {
+              blocksResponse = await fetchNotionWithTimeout('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + startCursor : ''), {
                 headers: {
                   'Authorization': `Bearer ${token}`,
                   'Notion-Version': '2025-09-03'
@@ -902,7 +927,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             console.log(`Appending batch ${Math.floor(i / 100) + 1} of ${Math.ceil(newBlocksToAppend.length / 100)} with ${batch.length} blocks`);
             let appendResponse;
             try {
-              appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
+              appendResponse = await fetchNotionWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
                 method: 'PATCH',
                 headers: {
                   'Authorization': `Bearer ${token}`,
@@ -925,7 +950,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             console.log('Updating count block with', totalHighlights, 'highlights and', totalNotes, 'notes');
 
             try {
-              const updateResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${countBlockId}`, {
+              const updateResponse = await fetchNotionWithTimeout(`https://api.notion.com/v1/blocks/${countBlockId}`, {
                 method: 'PATCH',
                 headers: {
                   'Authorization': `Bearer ${token}`,
@@ -1000,7 +1025,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         let createResponse;
         try {
-          createResponse = await fetchWithTimeout('https://api.notion.com/v1/pages', {
+          createResponse = await fetchNotionWithTimeout('https://api.notion.com/v1/pages', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${token}`,
@@ -1026,7 +1051,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           console.log(`Appending batch ${i + 1} of ${batches.length}`);
           let appendResponse;
           try {
-            appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
+            appendResponse = await fetchNotionWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
               method: 'PATCH',
               headers: {
                 'Authorization': `Bearer ${token}`,

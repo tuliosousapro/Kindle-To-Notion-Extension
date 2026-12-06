@@ -14,15 +14,19 @@ const FILES_TO_SYNC = [
   'onboarding.html',
   'onboarding.css',
   'onboarding.js',
-  'onboarding-check.js' // This might be in source/chrome originally, need to check
+  'onboarding-check.js'
 ];
 
-// Ensure target directories exist
-EXTENSION_DIRS.forEach(dir => {
-  if (!fs.existsSync(dir)) {
-    console.warn(`Warning: Target directory ${dir} does not exist. Skipping.`);
-  }
-});
+// Validate all inputs and destinations before writing any files.
+const missingSources = FILES_TO_SYNC.filter(file => !fs.existsSync(path.join(SOURCE_DIR, file)));
+const missingTargets = EXTENSION_DIRS.filter(dir => !fs.existsSync(dir));
+if (missingSources.length || missingTargets.length) {
+  for (const file of missingSources) console.error(`Required source file not found: ${path.join(SOURCE_DIR, file)}`);
+  for (const dir of missingTargets) console.error(`Target directory not found: ${dir}`);
+  console.error('Synchronization aborted; no files were copied.');
+  process.exitCode = 1;
+  return;
+}
 
 /**
  * Copy a file from source to destination
@@ -30,43 +34,20 @@ EXTENSION_DIRS.forEach(dir => {
  * @param {string} destPath - Absolute path to destination file
  */
 function copyFile(srcPath, destPath) {
-  try {
-    if (!fs.existsSync(srcPath)) {
-      console.error(`Error: Source file ${srcPath} not found.`);
-      return;
-    }
-    const content = fs.readFileSync(srcPath, 'utf8');
-    fs.writeFileSync(destPath, content);
-    console.log(`Copied ${path.basename(srcPath)} to ${destPath}`);
-  } catch (err) {
-    console.error(`Error copying ${srcPath}: ${err.message}`);
-  }
+  const content = fs.readFileSync(srcPath, 'utf8');
+  fs.writeFileSync(destPath, content);
+  console.log(`Copied ${path.basename(srcPath)} to ${destPath}`);
 }
 
 // Main execution
 console.log('Starting page synchronization...');
 
 EXTENSION_DIRS.forEach(extDir => {
-  if (!fs.existsSync(extDir)) return;
-
   console.log(`\nSyncing to ${path.basename(extDir)}...`);
   
   FILES_TO_SYNC.forEach(file => {
-    // Special handling if files are in different locations in docs vs source
-    // For now assuming flat structure in docs matches flat structure in source root
-    
-    // Check if file exists in docs
     const docPath = path.join(SOURCE_DIR, file);
-    
-    // If not in docs, check if it's meant to be a source-only file that we are managing?
-    // Actually, the plan is to move them TO docs. 
-    // So successful execution implies they are ALREADY in docs.
-    
-    if (fs.existsSync(docPath)) {
-       copyFile(docPath, path.join(extDir, file));
-    } else {
-        console.warn(`File ${file} not found in docs/ folder. Please ensure it has been moved there.`);
-    }
+    copyFile(docPath, path.join(extDir, file));
   });
 });
 

@@ -33,6 +33,7 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
     let scenario;
     let existingCountText;
     let existingBlocks;
+    let notionBodyAborted = false;
     let storageActivity = { reads: 0, writes: 0, removes: 0 };
     let loginAttempts = 0;
     const extensionRoot = browser === 'mozilla'
@@ -57,7 +58,25 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       if (url === 'https://kindle2notion-drab.vercel.app/oauth/token') {
         return response({ access_token: 'synthetic-oauth-token', workspace_name: 'Test workspace' });
       }
-      if (url === 'https://api.notion.com/v1/search') return response({ results: [] });
+      if (url === 'https://api.notion.com/v1/search') {
+        if (scenario === 'notion-body-stall') {
+          return new Response(new ReadableStream({
+            start(controller) {
+              options.signal?.addEventListener('abort', () => {
+                notionBodyAborted = true;
+                controller.error(new DOMException('Aborted', 'AbortError'));
+              });
+            },
+          }));
+        }
+        if (scenario === 'search-databases-pages') {
+          const cursor = JSON.parse(options.body).start_cursor;
+          return response(cursor
+            ? { results: [{ id: 'database-two' }], has_more: false, next_cursor: null }
+            : { results: [{ id: 'database-one' }], has_more: true, next_cursor: 'page-two' });
+        }
+        return response({ results: [] });
+      }
       if (url.startsWith('https://read.amazon.com/')) {
         if (scenario === 'chapter-network') throw new Error(privateText);
         const result = response(`<p>${privateText}</p>`, scenario !== 'chapter-http');
@@ -202,6 +221,25 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       await setImmediate();
       return result;
     };
+    await t.test('database discovery collects every Notion search page', async () => {
+      scenario = 'search-databases-pages';
+      requests = [];
+      const result = await send({ action: 'fetchDatabases' }, { id: extensionId, url: `${extensionRoot}popup.html` });
+      assert.deepEqual(result.databases.map(database => database.id), ['database-one', 'database-two']);
+      const searches = requests.filter(request => request.url === 'https://api.notion.com/v1/search');
+      assert.equal(searches.length, 2);
+      assert.equal(JSON.parse(searches[1].body).start_cursor, 'page-two');
+    });
+    await t.test('aborts a stalled Notion response body', async t => {
+      const realSetTimeout = globalThis.setTimeout;
+      t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => realSetTimeout(callback, ms === 10000 ? 10 : ms, ...args));
+      scenario = 'notion-body-stall';
+      notionBodyAborted = false;
+      const result = await send({ action: 'fetchDatabases' }, { id: extensionId, url: `${extensionRoot}popup.html` });
+      assert.equal(result.success, false);
+      assert.match(result.error, /timed out/i);
+      assert.equal(notionBodyAborted, true);
+    });
     for (const locale of ['de', 'en', 'es', 'fr', 'hi', 'it', 'ja', 'pt_BR']) {
       await t.test(`updates an existing ${locale} count block`, async () => {
         scenario = 'update';
