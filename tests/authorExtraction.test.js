@@ -2,11 +2,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-/**
- * Test case for author extraction bug in contentScript.js
- */
+describe.each(['chrome', 'edge', 'mozilla'])('%s notebook extraction', browser => {
+  function parseBatchNotebook(html, notebookUrl) {
+    const context = vm.createContext({
+      document, DOMParser, URL, window: { location: new URL(notebookUrl) },
+      chrome: { runtime: { onMessage: { addListener() {} } } }, console
+    });
+    for (const file of ['contentScript.js', 'batchExport.js']) {
+      vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'source', browser, file), 'utf8'), context);
+    }
+    return context.parseNotebookHTML(html, { title: 'Book', author: 'Author' });
+  }
 
-describe.each(['chrome', 'edge', 'mozilla'])('%s shipped author extraction', browser => {
   beforeEach(() => {
     // Set up the document body to simulate Kindle notebook page
     document.body.innerHTML = `
@@ -19,20 +26,24 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s shipped author extraction', bro
   });
 
   it('extracts a German bookmark from the fetched notebook document', () => {
-    const context = vm.createContext({
-      document, DOMParser, URL, window: { location: new URL('https://read.amazon.de/notebook') },
-      chrome: { runtime: { onMessage: { addListener() {} } } }, console
-    });
-    for (const file of ['contentScript.js', 'batchExport.js']) {
-      vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'source', browser, file), 'utf8'), context);
-    }
-    const result = context.parseNotebookHTML(
+    const result = parseBatchNotebook(
       '<div class="notebook-editable-item"><p class="grouped-annotation_title">Lesezeichen • Seite 18</p></div>',
-      { title: 'Book', author: 'Author' }
+      'https://read.amazon.de/notebook'
     );
     expect(result.highlights).toHaveLength(0);
     expect(result.bookmarks).toHaveLength(1);
     expect(result.bookmarks[0].location).toBe('Seite 18');
+  });
+
+  it('keeps both annotation layouts and their adjacent notes during batch export', () => {
+    const notebook = `
+      <div class="kp-notebook-highlight"><span id="highlight">First</span></div><div id="note">First note</div>
+      <div data-testid="highlight" class="highlight-color-blue"><span class="highlight-text">Second</span></div>
+      <div data-testid="note"><span class="note-text">Second note</span></div>`;
+    const result = parseBatchNotebook(notebook, 'https://read.amazon.com/notebook');
+    expect(result.highlights.map(({ text, note, color }) => [text, note, color])).toEqual([
+      ['First', 'First note', 'default'], ['Second', 'Second note', 'blue']
+    ]);
   });
 
   it('should correctly extract the author instead of the notes prefix', () => {

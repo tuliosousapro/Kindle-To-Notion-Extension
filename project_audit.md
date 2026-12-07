@@ -4,9 +4,9 @@
 
 | Priority | Affected files | Problem | Proposed fix | Status |
 | --- | --- | --- | --- | --- |
-
 | Low | Regional Kindle notebook parsing | Real regional notebook markup has not been supplied. | Verify the shared single and batch parser against redacted examples from supported regions. | Open. Synthetic German, English and Portuguese cases do not establish live regional coverage. |
 | Medium | Notion export recovery | Separate browser installations can still race on the same remote database. Old partial writes may already contain detached notes or duplicate pages. | Validate cross-client reconciliation on a test database before changing existing user pages. | Open. Single-worker writes and ordinary interrupted append retries are covered locally. |
+| Low | `docs/tsconfig.json` | Type checking includes generated assets and can fail while Vite replaces them. | Exclude `dist` from TypeScript inputs. | Open. Reproduced TS6053 during concurrent checks. |
 
 ## Deferred Issues
 
@@ -19,6 +19,11 @@
 - **Landing page dark mode** was reverted after a layout regression. The project records that decision and the need for layout testing in `tasks/todo.md` and `tasks/lessons.md`.
 
 ## Resolved Issues
+
+### 2026-12-07 — Keep alternate highlight markup in batch exports
+
+The batch parser recognized fewer highlight and note selectors than single-book export. A mixed notebook could silently omit passages. Updated `source/{chrome,edge,mozilla}/batchExport.js` to recognize the alternate wrappers, text nodes and colors while preserving direct sibling notes. Added a mixed-layout regression to `tests/authorExtraction.test.js`. The parser reads both layouts in document order and attaches a note only to the immediately preceding highlight. The regression tests share one setup that loads the shipped scripts in manifest order. After cleanup, all 73 extension tests, root lint and the whitespace check passed.
+
 
 ### Approved export, review and bookmark changes
 
@@ -182,6 +187,14 @@ The optional callback writes `code` and `state` into JavaScript strings in an HT
 - **Status:** Resolved for the callback encoding issue. Recipient-origin validation is tracked separately above.
 
 ## Validation
+
+### 2026-12-07 — Batch highlight markup
+
+- `npm test -- --runInBand tests/authorExtraction.test.js` reproduced the omission in all three distributions before the fix. All nine focused cases passed afterward.
+- `npm test -- --runInBand` passed all 73 tests. `npm run lint` passed. `npm --prefix oauth-proxy-server test` passed all 55 tests.
+- `npm --prefix docs run build` succeeded with existing Vite warnings. `npm --prefix docs run lint` initially failed while Vite replaced a generated chunk and passed after the build finished.
+- `git diff --check` passed. Extension behavior was exercised with DOM fixtures. Live Kindle-to-Notion export was not exercised.
+
 
 ### 2026-12-05 — UI/UX audit and onboarding reflow
 

@@ -51,7 +51,8 @@ function scanLibrary() {
 
 /**
  * Parses a single book's notebook from its HTML content.
- * Reuses logic patterns from contentScript.js but adapted for a DOM fragment.
+ * Read both annotation layouts from the fetched document in notebook order.
+ * Each note belongs to the highlight immediately preceding it.
  * @param {string} html The fetched HTML of the notebook page
  * @returns {Object} Data ready for sendToNotion
  */
@@ -101,23 +102,25 @@ function parseNotebookHTML(html, bookInfo) {
   const noteCount = doc.querySelector('#kp-notebook-notes-count')?.textContent.trim().match(/\d+/)?.[0] || '0';
 
   const highlights = [];
-  const highlightElements = doc.querySelectorAll('.kp-notebook-highlight, .highlight-item');
+  const highlightElements = doc.querySelectorAll('.kp-notebook-highlight, .highlight-item, div[data-testid="highlight"]');
   
   highlightElements.forEach((highlight) => {
-    const text = highlight.querySelector('#highlight')?.textContent.trim() || '';
+    const textElement = highlight.querySelector('#highlight') || highlight.querySelector('.highlight-text');
+    const text = textElement?.textContent.trim() || '';
     if (!text) return;
 
-    const colorClass = Array.from(highlight.classList).find(cls => cls.startsWith('kp-notebook-highlight-')) || 'default';
+    const colorClass = Array.from(highlight.classList).find(cls =>
+      cls.startsWith('kp-notebook-highlight-') || cls.startsWith('highlight-color-')
+    ) || 'default';
     const color = colorClass.split('-').pop();
 
     const location = extractLocation(highlight);
     const chapter = extractChapter(highlight);
 
-    // Extract note
     let note = '';
     const nextSibling = highlight.nextElementSibling;
-    if (nextSibling && (nextSibling.classList.contains('kp-notebook-note') || nextSibling.id === 'note')) {
-      const noteElement = nextSibling.id === 'note' ? nextSibling : nextSibling.querySelector('#note');
+    if (nextSibling?.matches('.kp-notebook-note, .note-item, div[data-testid="note"], #note')) {
+      const noteElement = nextSibling.id === 'note' ? nextSibling : nextSibling.querySelector('#note, .note-text');
       note = noteElement?.textContent.trim() || '';
     }
 
