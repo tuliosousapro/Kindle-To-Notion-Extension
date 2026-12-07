@@ -118,13 +118,19 @@ window.I18n = {
 
   // Apply translations to data-i18n elements across the DOM
   applyToDOM: function () {
+    const isSafeI18nKey = key => /^[a-zA-Z0-9._-]+$/.test(key);
+
     // Basic text content elements
     document.querySelectorAll('[data-i18n]').forEach(element => {
       const key = element.getAttribute('data-i18n');
       if (key) {
         const message = this.getMessage(key);
         if (message) {
-          setSafeHTML(element, message);
+          if (isSafeI18nKey(key)) {
+            setSafeHTML(element, message);
+          } else {
+            element.textContent = message;
+          }
         }
       }
     });
