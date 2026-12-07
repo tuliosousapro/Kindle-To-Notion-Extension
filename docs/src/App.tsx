@@ -2185,7 +2185,7 @@ export default function App() {
                 >
                   <div className="inline-flex items-center gap-2 px-4 py-2 -mb-4 rounded-full bg-kindle-orange/5 border border-kindle-orange/10 text-kindle-orange text-xs font-bold tracking-widest uppercase z-10">
                     <Zap className="w-3 h-3" aria-hidden="true" />
-                    v1.9.2 • Open Source & Free
+                    v1.10.0 • Open Source & Free
                   </div>
                   <h1 id="hero-title" className="text-6xl md:text-8xl font-display font-bold mb-8 tracking-tight leading-[1.05] text-jet-black">
                     Export Kindle Highlights to<br />
