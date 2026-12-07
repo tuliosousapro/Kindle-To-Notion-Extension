@@ -124,7 +124,7 @@ window.I18n = {
       if (key) {
         const message = this.getMessage(key);
         if (message) {
-          setSafeHTML(element, message);
+          element.textContent = message;
         }
       }
     });
