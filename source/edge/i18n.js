@@ -4,8 +4,8 @@
  */
 function setSafeHTML(element, htmlString) {
   element.textContent = '';
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(htmlString, 'text/html');
+  const template = document.createElement('template');
+  template.innerHTML = htmlString;
 
   function sanitizeNode(node) {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -58,7 +58,7 @@ function setSafeHTML(element, htmlString) {
     return null;
   }
 
-  for (const child of doc.body.childNodes) {
+  for (const child of template.content.childNodes) {
     const safeChild = sanitizeNode(child);
     if (safeChild) element.appendChild(safeChild);
   }
