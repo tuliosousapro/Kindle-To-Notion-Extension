@@ -67,8 +67,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Step A: Scan for books
       batchProgressCount.textContent = "Scanning...";
       chrome.tabs.sendMessage(tab.id, { action: "batchScan" }, async (response) => {
-        if (!response || !response.success || !response.books || response.books.length === 0) {
-          showToast("No books found to export.");
+        if (chrome.runtime.lastError || !response?.success || !Array.isArray(response.books)) {
+          showToast(window.I18n.getMessage("batchScanFailed"));
+          resetBatchUI();
+          return;
+        }
+        if (response.books.length === 0) {
+          showToast(window.I18n.getMessage("batchScanEmpty"));
           resetBatchUI();
           return;
         }
@@ -143,7 +148,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     } catch {
       console.error("Batch export error");
-      showToast("An error occurred during batch export.");
+      showToast(window.I18n.getMessage("batchScanFailed"));
       resetBatchUI();
     }
   });
@@ -157,10 +162,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       }, (response) => {
         if (chrome.runtime.lastError) {
           resolve({ success: false, error: chrome.runtime.lastError.message });
-        } else if (response && response.status && !response.status.toLowerCase().includes('error')) {
+        } else if (response?.success === true) {
           resolve({ success: true });
         } else {
-          resolve({ success: false, error: response?.status || "Unknown error" });
+          if (response?.code === 'ambiguousTitle') {
+            showToast(book.title + ' — ' + response.status);
+          }
+          resolve({ success: false, error: response?.status || response?.error || "Unknown error" });
         }
       });
     });

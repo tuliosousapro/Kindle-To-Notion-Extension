@@ -3,7 +3,7 @@ console.log("Content script loaded");
 // Helper function to find location/page info for a highlight
 function extractLocation(highlightElement) {
   // Look for location in the annotation container (parent elements)
-  // Priority: annotationHighlightHeader > Scrubber bar > Position
+  // Priority: annotationHighlightHeader > Position
   const container = highlightElement.closest('.kp-notebook-row-separator') ||
                    highlightElement.closest('.a-row.a-spacing-base') ||
                    highlightElement.parentElement?.parentElement;
@@ -18,7 +18,7 @@ function extractLocation(highlightElement) {
       const headerText = headerElement.textContent.trim();
 
       // Extract page number from format "... | Página: 35" or "... | Page: 35"
-      const pageMatch = headerText.match(/\|\s*(página|page):\s*(\d+)/i);
+      const pageMatch = headerText.match(/\|\s*(página|page|seite|pagina|ページ|पृष्ठ)\s*[:：]?\s*(\d+)/i);
       if (pageMatch) {
         const pageWord = pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1);
         return `${pageWord} ${pageMatch[2]}`;
@@ -28,25 +28,7 @@ function extractLocation(highlightElement) {
     console.warn('Error extracting from annotationHighlightHeader');
   }
 
-  // PRIORITY 2: Try scrubber bar aria-label as fallback
-  // Format: aria-label="Page 97" or aria-label="Página 97"
-  try {
-    const scrubberBar = document.querySelector('#kr-scrubber-bar');
-    if (scrubberBar) {
-      const ariaLabel = scrubberBar.getAttribute('aria-label');
-      if (ariaLabel) {
-        const pageMatch = ariaLabel.match(/(página|page)\s*(\d+)/i);
-        if (pageMatch) {
-          const pageWord = pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1);
-          return `${pageWord} ${pageMatch[2]}`;
-        }
-      }
-    }
-  } catch {
-    console.warn('Error extracting from scrubber bar');
-  }
-
-  // PRIORITY 3: Try other page number selectors
+  // PRIORITY 2: Try other page number selectors
   try {
     const pageSelectors = [
       '.kp-notebook-page-number',
@@ -80,7 +62,7 @@ function extractLocation(highlightElement) {
     console.warn('Error extracting page number, falling back to position');
   }
 
-  // PRIORITY 4: Fall back to position from hidden input
+  // PRIORITY 3: Fall back to position from hidden input
   try {
     const locationInput = container.querySelector('#kp-annotation-location');
     if (locationInput && locationInput.value) {
@@ -91,7 +73,7 @@ function extractLocation(highlightElement) {
     console.warn('Error extracting position from hidden input');
   }
 
-  // PRIORITY 5: Fall back to other location patterns
+  // PRIORITY 4: Fall back to other location patterns
   try {
     const locationSelectors = [
       '.kp-notebook-location',
@@ -142,7 +124,7 @@ function extractChapter(highlightElement) {
   // PRIORITY 1: Look for .notebook-chapter--title (new Kindle UI)
   try {
     let current = highlightElement;
-    while (current && current !== document.body) {
+    while (current && current !== highlightElement.ownerDocument.body) {
       // Look for notebook-chapter div before this element
       let sibling = current.previousElementSibling;
       while (sibling) {
@@ -182,7 +164,7 @@ function extractChapter(highlightElement) {
     '.a-text-bold'
   ];
 
-  while (current && current !== document.body) {
+  while (current && current !== highlightElement.ownerDocument.body) {
     const container = current.closest('.kp-notebook-annotation-container') ||
                      current.closest('.a-spacing-base') ||
                      current.parentElement;
@@ -211,12 +193,12 @@ function extractChapter(highlightElement) {
 }
 
 // Helper function to extract bookmarks
-function extractBookmarks() {
+function extractBookmarks(root = document) {
   const bookmarks = [];
 
   // Look for bookmark elements in new Kindle UI
   // Bookmarks have <p class="grouped-annotation_title">Bookmarks • Page 99</p>
-  const allItems = document.querySelectorAll('.notebook-editable-item');
+  const allItems = root.querySelectorAll('.notebook-editable-item');
 
   allItems.forEach(item => {
     try {
@@ -226,9 +208,9 @@ function extractBookmarks() {
         const titleText = titleElement.textContent.trim();
 
         // Check if it starts with "Bookmarks" or "Favoritos"
-        if (titleText.match(/^(bookmarks|favoritos)/i)) {
+        if (titleText.match(/^(bookmarks?|favoritos|marcadores|signets?|lesezeichen|segnalibri|ブックマーク|बुकमार्क)/i)) {
           // Extract page number from title: "Bookmarks • Page 99"
-          const pageMatch = titleText.match(/(page|página)\s*(\d+)/i);
+          const pageMatch = titleText.match(/(page|página|seite|pagina|ページ|पृष्ठ)\s*(\d+)/i);
           let location = '';
           if (pageMatch) {
             const pageWord = pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1);
@@ -266,7 +248,7 @@ function extractBookmarks() {
 
     let bookmarkElements = [];
     bookmarkSelectors.some(selector => {
-      bookmarkElements = Array.from(document.querySelectorAll(selector));
+      bookmarkElements = Array.from(root.querySelectorAll(selector));
       return bookmarkElements.length > 0;
     });
 
@@ -422,7 +404,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.runtime.sendMessage({ action: 'sendToNotion', data }, (response) => {
       if (chrome.runtime.lastError) {
         console.error('❌ Error sending to background');
-        sendResponse({ status: 'Error: Failed to send data to background' });
+        sendResponse({ success: false, status: 'Error: Failed to send data to background' });
       } else {
         console.log('Received export response from background');
         sendResponse(response);

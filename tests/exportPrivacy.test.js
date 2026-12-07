@@ -41,7 +41,7 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
     chrome = {
       runtime: {
         onMessage: { addListener: jest.fn() },
-        sendMessage: jest.fn((message, callback) => callback({ status: 'Export complete' })),
+        sendMessage: jest.fn((message, callback) => callback({ success: true, status: 'Export complete' })),
       },
     };
   });
@@ -89,23 +89,28 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
       highlights: [{ text: privateValues.text, note: privateValues.note, chapter: privateValues.chapter, location: 'Page 42', color: 'blue' }],
       bookmarks: [{ text: privateValues.bookmark, chapter: privateValues.chapter, location: 'Page 99' }],
     });
-    expect(reply).toHaveBeenCalledWith({ status: 'Export complete' });
+    expect(reply).toHaveBeenCalledWith({ success: true, status: 'Export complete' });
     expectPrivateLogs();
   });
 
   test.each([false, true])('does not log private response or transport errors (transport=%s)', transportError => {
     chrome.runtime.sendMessage.mockImplementation((message, callback) => {
       if (transportError) chrome.runtime.lastError = { message: privateValues.error };
-      callback({ status: `Error: ${privateValues.error}` });
+      callback({ success: false, status: `Error: ${privateValues.error}` });
     });
     loadScript('contentScript.js');
     const reply = jest.fn();
     chrome.runtime.onMessage.addListener.mock.calls[0][0]({ action: 'export' }, {}, reply);
-    expect(reply).toHaveBeenCalledWith({ status: transportError ? 'Error: Failed to send data to background' : `Error: ${privateValues.error}` });
+    expect(reply).toHaveBeenCalledWith({ success: false, status: transportError ? 'Error: Failed to send data to background' : `Error: ${privateValues.error}` });
     expectPrivateLogs();
   });
 
-  test('batch retries and failures keep book details out of logs', async () => {
+  test.each([
+    [{ success: true, status: 'Exportiert' }, 1, 'batchSuccessCount'],
+    [{ success: false, status: 'Fehler beim Exportieren' }, 1, 'batchFailCount'],
+    [undefined, 1, 'batchFailCount'],
+    [{ success: false, error: `429 ${privateValues.error}` }, 4, 'batchFailCount'],
+  ])('counts batch results and preserves private logs (%j)', async (response, attempts, counter) => {
     jest.useFakeTimers();
     document.body.innerHTML = ['batchExportSection', 'batchExportBtn', 'batchProgressPanel', 'batchProgressCount', 'batchProgressFill', 'batchCurrentBook', 'batchSuccessCount', 'batchFailCount', 'cancelBatchBtn', 'export-panel', 'export', 'navigateHighlights'].map(id => `<div id="${id}"></div>`).join('');
     const book = { title: privateValues.title, url: `https://read.amazon.com/notebook?asin=${privateValues.asin}` };
@@ -114,7 +119,7 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
       query: jest.fn(async () => [{ id: 1, url: 'https://read.amazon.com/notebook' }]),
       sendMessage: jest.fn((id, message, callback) => {
         if (message.action === 'batchScan') batch = callback({ success: true, books: [book] });
-        else callback({ status: `Error: 429 ${privateValues.error}` });
+        else callback(response);
       }),
     };
     let ready;
@@ -124,8 +129,8 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
     document.getElementById('batchExportBtn').click();
     await jest.runAllTimersAsync();
     await batch;
-    expect(chrome.tabs.sendMessage.mock.calls.filter(([, message]) => message.action === 'batchExportItem')).toHaveLength(4);
-    expect(document.getElementById('batchFailCount').textContent).toBe('1');
+    expect(chrome.tabs.sendMessage.mock.calls.filter(([, message]) => message.action === 'batchExportItem')).toHaveLength(attempts);
+    expect(document.getElementById(counter).textContent).toBe('1');
     expect(document.getElementById('batchCurrentBook').textContent).toBe('Batch export complete!');
     expectPrivateLogs();
   });

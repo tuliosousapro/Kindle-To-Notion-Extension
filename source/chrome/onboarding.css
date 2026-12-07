@@ -66,6 +66,7 @@ body {
   background-color: var(--canvas-white);
   color: var(--text-primary);
   width: 360px;
+  max-width: 100%;
   min-height: 520px;
   margin: 0 auto;
   position: relative;

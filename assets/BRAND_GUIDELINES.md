@@ -1,5 +1,7 @@
 # Brand & UI/UX Style Guidelines
 
+Historical guide. For current design decisions, see the [canonical brand guidelines](../knowledge-base/07-design-system/BRAND_GUIDELINES.md).
+
 ## 1. Brand Essence
 
 Kindle To Notion is a premium tool bridging the gap between raw reading and structured knowledge. It positions itself as the ultimate, free, local-first alternative to Readwise and similar cloud-based services.

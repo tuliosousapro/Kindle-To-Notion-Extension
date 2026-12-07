@@ -18,6 +18,23 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s shipped author extraction', bro
     `;
   });
 
+  it('extracts a German bookmark from the fetched notebook document', () => {
+    const context = vm.createContext({
+      document, DOMParser, URL, window: { location: new URL('https://read.amazon.de/notebook') },
+      chrome: { runtime: { onMessage: { addListener() {} } } }, console
+    });
+    for (const file of ['contentScript.js', 'batchExport.js']) {
+      vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'source', browser, file), 'utf8'), context);
+    }
+    const result = context.parseNotebookHTML(
+      '<div class="notebook-editable-item"><p class="grouped-annotation_title">Lesezeichen • Seite 18</p></div>',
+      { title: 'Book', author: 'Author' }
+    );
+    expect(result.highlights).toHaveLength(0);
+    expect(result.bookmarks).toHaveLength(1);
+    expect(result.bookmarks[0].location).toBe('Seite 18');
+  });
+
   it('should correctly extract the author instead of the notes prefix', () => {
 
     let handler;
@@ -29,6 +46,13 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s shipped author extraction', bro
       console: { log: jest.fn(), warn: jest.fn(), error: jest.fn() }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'source', browser, 'contentScript.js'), 'utf8'), context);
+    document.body.insertAdjacentHTML('beforeend', `
+      <div id="kr-scrubber-bar" aria-label="Page 97"></div>
+      <div class="kp-notebook-row-separator"><span id="excerpt"></span>
+        <input id="kp-annotation-location" value="42"></div>`);
+    expect(context.extractLocation(document.querySelector('#excerpt'))).toBe('Posição 42');
+    document.querySelector('#kp-annotation-location').remove();
+    expect(context.extractLocation(document.querySelector('#excerpt'))).toBe('');
     handler({ action: 'export' }, {}, jest.fn());
     expect(sendMessage.mock.calls[0][0].data.author).toBe('F. Scott Fitzgerald');
   });

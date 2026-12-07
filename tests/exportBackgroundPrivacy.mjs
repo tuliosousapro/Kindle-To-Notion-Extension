@@ -88,8 +88,10 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       }
       if (url.endsWith('/query')) {
         if (scenario === 'search-http') return response(privateText, false);
+        if (scenario === 'ambiguous') return response({ results: [{ id: 'one' }, { id: 'two' }] });
+        if (scenario === 'more-matches') return response({ results: [{ id: 'one' }], has_more: true });
         const existing = ['update', 'duplicate', 'blocks-http', 'count-http', 'count-network', 'append-http'].includes(scenario);
-        return response({ results: existing ? [{ id: `${privateText}_PAGE` }] : [] });
+        return response({ results: existing ? [{ id: `${privateText}_PAGE`, properties: { Author: { rich_text: [{ plain_text: exportData.author }] } } }] : [] });
       }
       if (url.includes('/children?')) {
         if (scenario === 'blocks-http') return response(privateText, false);
@@ -97,6 +99,8 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
           { type: 'paragraph', id: `${privateText}_COUNT`, paragraph: { rich_text: [{ text: { content: existingCountText } }] } },
           { type: 'paragraph', paragraph: { rich_text: [{ text: { content: privateText } }] } },
           ...(scenario === 'duplicate' ? [
+            { type: 'heading_2', heading_2: { rich_text: [{ text: { content: exportData.highlights[0].chapter } }] } },
+            { type: 'callout', callout: { icon: { emoji: '📌' }, rich_text: [{ text: { content: 'Bookmark • Page 99' } }] } },
             { type: 'quote', quote: { rich_text: [{ text: { content: exportData.highlights[0].text } }] } },
             { type: 'callout', callout: { rich_text: [{}, {}, { text: { content: exportData.highlights[0].note } }] } },
           ] : []),
@@ -157,7 +161,7 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       loginAttempts = 0;
     });
 
-    for (const name of ['create', 'update', 'duplicate', 'chapter', 'chapter-redirect', 'chapter-http', 'chapter-network', 'search-http', 'blocks-http', 'count-http', 'count-network', 'append-http', 'create-http', 'create-invalid', 'cover', 'cover-http', 'cover-missing', 'cover-invalid', 'cache-error', 'missing-token', 'missing-properties']) {
+    for (const name of ['create', 'update', 'ambiguous', 'more-matches', 'duplicate', 'chapter', 'chapter-redirect', 'chapter-http', 'chapter-network', 'search-http', 'blocks-http', 'count-http', 'count-network', 'append-http', 'create-http', 'create-invalid', 'cover', 'cover-http', 'cover-missing', 'cover-invalid', 'cache-error', 'missing-token', 'missing-properties']) {
       await t.test(name, async () => {
         scenario = name;
         logs = [];
@@ -178,21 +182,30 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
         } else if (name.startsWith('chapter')) {
           assert.equal(result.success, false);
         } else if (name === 'missing-token' || name === 'missing-properties') {
+          assert.equal(result.success, false);
           assert.equal(result.status, name === 'missing-token' ? 'bgErrorMissingTokenOrDb' : 'bgErrorMissingProperties');
           assert.equal(requests.length, 0);
         } else if (['search-http', 'blocks-http', 'append-http', 'create-http', 'create-invalid'].includes(name)) {
+          assert.equal(result.success, false);
           assert.ok(result.status.startsWith('Error:'));
           assert.ok(result.status.includes(privateText)); // Keep the existing caller response.
+        } else if (name === 'ambiguous' || name === 'more-matches') {
+          assert.deepEqual(result, { success: false, code: 'ambiguousTitle', status: 'bgErrorAmbiguousTitle' });
+          assert.equal(requests.length, 1);
+          assert.ok(requests[0].url.endsWith('/query'));
         } else if (name === 'duplicate') {
+          assert.equal(result.success, true);
           assert.equal(result.status, 'bgInfoNoNewHighlights');
-          assert.ok(!requests.some(request => request.method === 'PATCH'));
+          assert.ok(!requests.some(request => request.method === 'PATCH' && request.url.endsWith('/children')));
         } else if (['update', 'count-http', 'count-network'].includes(name)) {
+          assert.equal(result.success, true);
           assert.equal(result.status, 'bgStatusUpdatedBook');
           const appended = requests.find(request => request.url.endsWith('/children'));
           assert.ok(appended.body.includes(exportData.highlights[0].text));
           assert.ok(appended.body.includes(exportData.highlights[0].note));
           assert.equal(Object.values(stored.srs_vault.highlights)[0].text, exportData.highlights[0].text);
         } else {
+          assert.equal(result.success, true);
           assert.equal(result.status, 'bgStatusExportSuccess');
           const created = JSON.parse(requests.find(request => request.url.endsWith('/pages')).body);
           assert.equal(created.properties.Title.title[0].text.content, exportData.title);
@@ -221,6 +234,61 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       await setImmediate();
       return result;
     };
+    await t.test('only one concurrent caller can claim the due engagement prompt', async () => {
+      const ui = { id: extensionId, url: extensionRoot + 'popup.html' };
+      const request = operation => send({ action: 'engagement', operation }, ui);
+      await request('seed');
+      stored.engagementSRS.nextPromptAt = 0;
+      const claims = await Promise.all([request('claim'), request('claim')]);
+      assert.deepEqual(claims.sort(), [null, 'rate'].sort());
+      assert.equal(stored.engagementSRS.promptCount, 1);
+      await Promise.all([request('dismiss'), request('snooze')]);
+      assert.equal(stored.engagementSRS.dismissed, true);
+    });
+    await t.test('concurrent cache writes retain both books', async () => {
+      const { cacheHighlights } = await import(new URL(browser + '/backend/srs.js', sourceRoot));
+      await Promise.all(['one', 'two'].map(title => cacheHighlights({ ...exportData, title })));
+      assert.equal(Object.keys(stored.srs_vault.highlights).length, 2);
+    });
+    await t.test('refuses a title match with a different author', async () => {
+      scenario = 'update';
+      const result = await send({ action: 'sendToNotion', data: { ...exportData, author: 'Other writer' } });
+      assert.equal(result.status, 'bgBookIdentityUncertain');
+      assert.equal(requests.length, 1);
+    });
+    await t.test('a retry reconciles an interrupted multi-batch create', async t => {
+      const pages = [];
+      let rejectAppend = true;
+      const bookUrl = 'https://www.amazon.com/dp/' + asin;
+      const data = { ...exportData, amazonLink: bookUrl, highlights: Array.from({ length: 64 }, (_, i) => ({
+        text: 'excerpt ' + i, note: 'note ' + i, chapter: 'Opening'
+      })) };
+      t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+        const payload = options.body ? JSON.parse(options.body) : {};
+        let value = {};
+        if (url.includes('/dp/')) return new Response('');
+        if (url.endsWith('/query')) value = { results: pages.map(({ id, properties }) => ({ id, properties })) };
+        else if (url.endsWith('/pages')) {
+          pages.push({ id: 'page', properties: payload.properties, children: payload.children });
+          value = { object: 'page', id: 'page' };
+        } else if (url.includes('/children?')) value = { results: pages[0].children };
+        else if (url.endsWith('/children')) {
+          if (rejectAppend) { rejectAppend = false; return new Response('Interrupted', { status: 503 }); }
+          pages[0].children.push(...payload.children);
+        }
+        return new Response(JSON.stringify(value));
+      });
+      assert.equal((await send({ action: 'sendToNotion', data })).success, false);
+      // The same ASIN remains authoritative even if the displayed author changes.
+      const retried = await send({ action: 'sendToNotion', data: { ...data, author: 'Other spelling' } });
+      assert.equal(retried.success, true, retried.status);
+      assert.equal(pages.length, 1);
+      const blocks = pages[0].children;
+      assert.deepEqual(blocks.filter(b => b.type === 'quote').map(b => b.quote.rich_text[0].text.content), data.highlights.map(h => h.text));
+      assert.equal(blocks.filter(b => b.callout?.icon?.emoji === '📌').length, 1);
+      const changed = await send({ action: 'sendToNotion', data: { ...data, amazonLink: 'https://www.amazon.com/dp/B123456789' } });
+      assert.equal(changed.status, 'bgBookIdentityUncertain');
+    });
     await t.test('database discovery collects every Notion search page', async () => {
       scenario = 'search-databases-pages';
       requests = [];

@@ -23,7 +23,9 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s popup settings and shared scrip
         getURL: file => file,
         onMessage: { addListener: jest.fn() },
         sendMessage: jest.fn((message, callback) => {
-          if (message.action === 'startOAuth') {
+          if (message.action === 'engagement') {
+            callback(null);
+          } else if (message.action === 'startOAuth') {
             Object.assign(stored, { token: 'new-oauth-token', oauth_authenticated: true, workspace_name: 'Test' });
             callback({ success: true, workspace_name: 'Test' });
           } else if (message.action === 'fetchDatabases') {
@@ -106,15 +108,12 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s popup settings and shared scrip
   test('recognizes the Brazilian notebook and preserves shared engagement functions', async () => {
     expect(document.getElementById('amazonStatusDot').classList.contains('connected')).toBe(true);
     await context.seedEngagement();
-    expect(stored.engagementSRS.promptCount).toBe(0);
-    expect(await context.checkEngagement()).toBeNull();
-    stored.engagementSRS.nextPromptAt = 0;
-    expect(await context.checkEngagement()).toBe('rate');
+    await context.checkEngagement();
     await context.recordEngagementShown();
-    expect(stored.engagementSRS.promptCount).toBe(1);
     await context.snoozeEngagement();
     await context.dismissEngagement();
-    expect(await context.checkEngagement()).toBeNull();
+    expect(context.chrome.runtime.sendMessage.mock.calls.slice(-5).map(([message]) => message.operation))
+      .toEqual(['seed', 'check', 'claim', 'snooze', 'dismiss']);
     expect(typeof context.copyShareLink).toBe('function');
   });
 });
@@ -134,22 +133,30 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s manual onboarding validation', 
     const context = vm.createContext({
       document, setTimeout, requestAnimationFrame: fn => fn(),
       window: { location: {}, I18n: { init: async () => {}, applyToDOM() {}, getMessage: key => key } },
-      chrome: { storage: { local: { get: (keys, callback) => callback({}), set } } },
+      chrome: { runtime: {}, storage: { local: { get: (keys, callback) => callback({}), set } } },
     });
     vm.runInContext(fs.readFileSync(path.join(root, 'onboarding.js'), 'utf8'), context);
     await ready();
     document.getElementById('onboarding-database-id').value = 'a'.repeat(32);
-    document.getElementById('test-connection').click();
+    document.getElementById('save-settings').click();
     await jest.runAllTimersAsync();
     expect(set).not.toHaveBeenCalled();
     document.getElementById('onboarding-token').value = 'synthetic-token';
     document.getElementById('onboarding-title-prop').value = ' ';
-    document.getElementById('test-connection').click();
+    document.getElementById('save-settings').click();
     await jest.runAllTimersAsync();
     expect(set).not.toHaveBeenCalled();
     document.getElementById('onboarding-title-prop').value = 'Book Title';
-    document.getElementById('test-connection').click();
+    const button = document.getElementById('save-settings');
+    context.chrome.runtime.lastError = { message: 'Write failed' };
+    button.click();
+    expect(button.disabled).toBe(false);
+    expect(context.window.location.href).toBeUndefined();
+    expect(document.body.textContent).toContain('onboardingSaveFailed');
+    delete context.chrome.runtime.lastError;
+    document.getElementById('save-settings').click();
     await jest.runAllTimersAsync();
+    expect(context.window.location.href).toBe('popup.html');
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ token: 'synthetic-token', databaseId: 'a'.repeat(32) }), expect.any(Function));
   });
 });

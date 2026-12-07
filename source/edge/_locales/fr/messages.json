@@ -1,4 +1,22 @@
 {
+  "statusNotebookOpen": {
+    "message": "Carnet Kindle ouvert"
+  },
+  "statusNotebookClosed": {
+    "message": "Carnet Kindle fermé"
+  },
+  "statusNotionConfigured": {
+    "message": "Notion configuré"
+  },
+  "statusNotionSetup": {
+    "message": "Notion à configurer"
+  },
+  "batchScanEmpty": {
+    "message": "Aucun livre à exporter."
+  },
+  "batchScanFailed": {
+    "message": "Impossible de lire la bibliothèque Kindle. Rechargez le carnet et réessayez."
+  },
   "extensionName": {
     "message": "Kindle to Notion - Exportez vos surlignages en 1 clic gratuitement"
   },
@@ -287,8 +305,8 @@
   "onboardingTip": {
     "message": "Vous pourrez modifier ces paramètres plus tard dans l'onglet Paramètres"
   },
-  "onboardingTestConnection": {
-    "message": "Tester la connexion"
+  "onboardingSaveFailed": {
+    "message": "Impossible d’enregistrer les paramètres. Réessayez."
   },
   "onboardingPlaceholderToken": {
     "message": "Entrez votre token API Notion"
@@ -411,6 +429,12 @@
   },
   "bgProgressFetchingHighlights": {
     "message": "Récupération des surlignages existants..."
+  },
+  "bgBookIdentityUncertain": {
+    "message": "Livre non identifié. Vérifiez le titre, l’auteur et l’édition dans Notion."
+  },
+  "bgErrorAmbiguousTitle": {
+    "message": "Plusieurs pages Notion portent ce titre. Renommez les autres pages, puis réessayez."
   },
   "bgInfoNoNewHighlights": {
     "message": "Info : Aucun nouveau surlignage à ajouter"

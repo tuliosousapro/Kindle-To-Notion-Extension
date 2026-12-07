@@ -166,7 +166,7 @@ export const BlogPage = ({ onBack }: BlogPageProps) => {
                   placeholder="your@email.com" 
                   className="flex-1 px-6 py-4 rounded-xl border border-muted-slate/10 focus:outline-none focus:ring-2 focus:ring-kindle-orange/20"
                 />
-                <button type="submit" className="px-8 py-4 bg-kindle-orange text-white font-bold rounded-xl hover:bg-kindle-orange/90 transition-all focus:ring-2 focus:ring-offset-2 focus:ring-kindle-orange">
+                <button type="submit" className="px-8 py-4 bg-kindle-orange text-jet-black font-bold rounded-xl hover:bg-kindle-orange/90 transition-all focus:ring-2 focus:ring-offset-2 focus:ring-kindle-orange">
                   Subscribe
                 </button>
               </form>
@@ -280,7 +280,7 @@ export const BlogPage = ({ onBack }: BlogPageProps) => {
                 placeholder="your@email.com" 
                 className="flex-1 px-8 py-5 rounded-2xl bg-white/5 border border-white/10 text-white focus:outline-none focus:ring-2 focus:ring-kindle-orange/50 transition-all"
               />
-              <button type="submit" className="px-10 py-5 bg-kindle-orange text-white font-bold rounded-2xl hover:bg-kindle-orange/90 transition-all shadow-xl shadow-kindle-orange/20 focus:ring-2 focus:ring-offset-2 focus:ring-kindle-orange focus:ring-offset-jet-black">
+              <button type="submit" className="px-10 py-5 bg-kindle-orange text-jet-black font-bold rounded-2xl hover:bg-kindle-orange/90 transition-all shadow-xl shadow-kindle-orange/20 focus:ring-2 focus:ring-offset-2 focus:ring-kindle-orange focus:ring-offset-jet-black">
                 Join Now
               </button>
             </form>

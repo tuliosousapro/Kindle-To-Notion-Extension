@@ -1,4 +1,22 @@
 {
+  "statusNotebookOpen": {
+    "message": "Cuaderno Kindle abierto"
+  },
+  "statusNotebookClosed": {
+    "message": "Cuaderno Kindle cerrado"
+  },
+  "statusNotionConfigured": {
+    "message": "Notion configurado"
+  },
+  "statusNotionSetup": {
+    "message": "Falta configurar Notion"
+  },
+  "batchScanEmpty": {
+    "message": "No se encontraron libros para exportar."
+  },
+  "batchScanFailed": {
+    "message": "No se pudo leer la biblioteca Kindle. Recarga el cuaderno e inténtalo de nuevo."
+  },
   "extensionName": {
     "message": "Kindle to Notion - Exporta subrayados en 1 clic gratis"
   },
@@ -287,8 +305,8 @@
   "onboardingTip": {
     "message": "Puedes cambiar estos ajustes después en la pestaña Ajustes"
   },
-  "onboardingTestConnection": {
-    "message": "Probar conexión"
+  "onboardingSaveFailed": {
+    "message": "No se pudieron guardar los ajustes. Inténtalo de nuevo."
   },
   "onboardingPlaceholderToken": {
     "message": "Ingresa tu token API de Notion"
@@ -411,6 +429,12 @@
   },
   "bgProgressFetchingHighlights": {
     "message": "Obteniendo subrayados existentes..."
+  },
+  "bgBookIdentityUncertain": {
+    "message": "No se pudo identificar el libro. Revisa el título, el autor y la edición en Notion."
+  },
+  "bgErrorAmbiguousTitle": {
+    "message": "Varias páginas de Notion tienen este título. Cambia el título de las otras páginas y vuelve a intentarlo."
   },
   "bgInfoNoNewHighlights": {
     "message": "Info: No hay nuevos subrayados para agregar"

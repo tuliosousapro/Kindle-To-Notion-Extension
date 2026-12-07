@@ -2,14 +2,13 @@ const fs = require('fs');
 const path = require('path');
 
 // Configuration
-const SOURCE_DIR = path.join(__dirname, '../docs');
+const SOURCE_DIR = path.join(__dirname, '../source/chrome');
 const EXTENSION_DIRS = [
-  path.join(__dirname, '../source/chrome'),
   path.join(__dirname, '../source/edge'),
   path.join(__dirname, '../source/mozilla')
 ];
 
-// Files to sync (relative to docs root)
+// Files to sync (relative to the Chrome extension root)
 const FILES_TO_SYNC = [
   'onboarding.html',
   'onboarding.css',
@@ -46,8 +45,8 @@ EXTENSION_DIRS.forEach(extDir => {
   console.log(`\nSyncing to ${path.basename(extDir)}...`);
   
   FILES_TO_SYNC.forEach(file => {
-    const docPath = path.join(SOURCE_DIR, file);
-    copyFile(docPath, path.join(extDir, file));
+    const sourcePath = path.join(SOURCE_DIR, file);
+    copyFile(sourcePath, path.join(extDir, file));
   });
 });
 

@@ -14,7 +14,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const skipGuideBtn = document.getElementById('skip-guide');
   const continueToSettingsBtn = document.getElementById('continue-to-settings');
   const backToWelcomeBtn = document.getElementById('back-to-welcome');
-  const testConnectionBtn = document.getElementById('test-connection');
+  const saveSettingsBtn = document.getElementById('save-settings');
   const backToNotionBtn = document.getElementById('back-to-notion');
   const goToHighlightsBtn = document.getElementById('go-to-highlights');
   const backToSettingsBtn = document.getElementById('back-to-settings');
@@ -93,7 +93,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   backToWelcomeBtn.addEventListener('click', () => prevStep());
 
-  testConnectionBtn.addEventListener('click', () => {
+  saveSettingsBtn.addEventListener('click', () => {
     // Validate and save settings, then redirect to main popup with guided tour
     validateAndSaveSettings();
   });
@@ -305,34 +305,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    // Show testing state
-    testConnectionBtn.textContent = 'Testing Connection...';
-    testConnectionBtn.disabled = true;
+    saveSettingsBtn.disabled = true;
+    chrome.storage.local.set({ token, databaseId, titleProperty, authorProperty, onboardingCompleted: true }, () => {
+      if (chrome.runtime.lastError) {
+        saveSettingsBtn.disabled = false;
+        showToast(window.I18n.getMessage('onboardingSaveFailed'), 'error');
+        return;
+      }
 
-    // Simulate connection test (you could add real API validation here)
-    setTimeout(() => {
-      // Save settings to Chrome storage
-      chrome.storage.local.set({
-        token,
-        databaseId,
-        titleProperty,
-        authorProperty
-      }, () => {
-        // Mark onboarding as completed
-        chrome.storage.local.set({ onboardingCompleted: true }, () => {
-          // Show success and redirect to main popup (which will trigger guided tour)
-          testConnectionBtn.textContent = 'Setup Complete!';
-          testConnectionBtn.style.background = '#10b981';
-
-          showToast(window.I18n.getMessage("onboardingToastSettingsSaved"), 'success');
-
-          setTimeout(() => {
-            // Redirect to main popup - it will detect first-time user and show guided tour
-            window.location.href = 'popup.html';
-          }, 1500);
-        });
-      });
-    }, 2000);
+      saveSettingsBtn.textContent = window.I18n.getMessage('toastSettingsSaved');
+      showToast(window.I18n.getMessage('onboardingToastSettingsSaved'), 'success');
+      setTimeout(() => { window.location.href = 'popup.html'; }, 1500);
+    });
   }
 
   // Utility functions

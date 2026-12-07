@@ -48,6 +48,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   const manualTokenGroup = document.querySelector('.manual-token-group');
   const manualSetupToggle = document.getElementById('manualSetupToggle');
 
+  function setStatus(dot, active, key) {
+    dot.classList.toggle('connected', active);
+    const label = dot.nextElementSibling;
+    label.dataset.i18n = key;
+    label.textContent = window.I18n.getMessage(key);
+  }
+
+  function showNotionStatus(configured) {
+    setStatus(notionStatusDot, configured, configured ? 'statusNotionConfigured' : 'statusNotionSetup');
+  }
+
   // Load saved settings
   chrome.storage.local.get(['token', 'databaseId', 'titleProperty', 'authorProperty', 'kindleRegion', 'ui_language', 'oauth_authenticated', 'workspace_name'], (result) => {
     tokenInput.value = result.token || '';
@@ -58,9 +69,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (uiLanguageInput) uiLanguageInput.value = result.ui_language || 'browser_default';
 
     // Update status indicators
-    if (result.token && result.databaseId) {
-      notionStatusDot.classList.add('connected');
-    }
+    showNotionStatus(Boolean(result.token && result.databaseId));
 
     // Show OAuth status if authenticated via OAuth
     if (result.oauth_authenticated && result.workspace_name) {
@@ -88,8 +97,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.url) {
       const url = new URL(tab.url);
-      if (SUPPORTED_DOMAINS.includes(url.hostname)) {
-        amazonStatusDot.classList.add('connected');
+      if (SUPPORTED_DOMAINS.includes(url.hostname) && /^\/notebook\/?$/.test(url.pathname)) {
+        setStatus(amazonStatusDot, true, 'statusNotebookOpen');
       }
     }
   } catch { /* ignore */ }
@@ -112,7 +121,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         showToast(window.I18n.getMessage("toastConnectedNotion"));
         tokenInput.value = ''; // The worker saved the new OAuth token; discard any stale input.
         updateOAuthUI(true, response.workspace_name);
-        notionStatusDot.classList.add('connected');
+        chrome.storage.local.get(['databaseId'], ({ databaseId }) => showNotionStatus(Boolean(databaseId)));
         // Auto-fetch databases after successful OAuth
         fetchAndDisplayDatabases();
       } else {
@@ -125,7 +134,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   disconnectButton.addEventListener('click', () => {
     chrome.storage.local.remove(['oauth_authenticated', 'token', 'workspace_name', 'workspace_id', 'bot_id', 'owner'], () => {
       updateOAuthUI(false);
-      notionStatusDot.classList.remove('connected');
+      showNotionStatus(false);
       showToast(window.I18n.getMessage("toastDisconnected"));
       tokenInput.value = '';
     });
@@ -188,7 +197,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const dbId = databases[0].id.replace(/-/g, '');
         databaseIdInput.value = dbId;
         chrome.storage.local.set({ databaseId: dbId }, () => {
-          notionStatusDot.classList.add('connected');
+          showNotionStatus(true);
           showToast(window.I18n.getMessage('toastDatabaseAutoSet') || 'Database auto-detected and set!');
         });
       }
@@ -341,7 +350,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // A blank manual field must not overwrite the token just saved by OAuth.
     if (token || !isOAuth) settings.token = token;
     chrome.storage.local.set(settings, async () => {
-      notionStatusDot.classList.add('connected');
+      showNotionStatus(true);
 
       // Re-apply translations immediately if language changed
       await window.I18n.init();
@@ -385,7 +394,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     return new Promise((resolve) => {
       chrome.tabs.sendMessage(tabId, { action: 'export' }, async (response) => {
-        if (chrome.runtime.lastError || !response || !response.status) {
+        if (chrome.runtime.lastError || !response || (!response.status && !response.error)) {
           if (attempt < maxAttempts) {
             const delay = baseDelay * Math.pow(2, attempt - 1);
             setTimeout(() => exportWithRetry(tabId, attempt + 1, maxAttempts).then(resolve), delay);
@@ -396,11 +405,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         } else {
           spinner.classList.add('hidden');
-          showToast(response.status);
+          showToast(response.status || response.error);
 
           // Seed engagement SRS and check for in-app prompt
-          if (!response.status.startsWith('Error')) {
-            seedEngagement();
+          if (response.success === true) {
+            await seedEngagement();
             const engagementType = await checkEngagement();
             if (engagementType) {
               setTimeout(() => showEngagementModal(engagementType), 1500);
@@ -679,7 +688,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   };
 
-  function showEngagementModal(type) {
+  async function showEngagementModal() {
+    const type = await recordEngagementShown();
     const content = ENGAGEMENT_CONTENT[type];
     if (!content) return;
     currentEngagementType = type;
@@ -691,8 +701,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     engagementOverlay.classList.remove('hidden');
 
-    // Advance SRS interval so push notifications don't duplicate
-    recordEngagementShown();
+
   }
 
   function hideEngagementModal() {

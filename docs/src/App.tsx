@@ -1,3 +1,4 @@
+import { pagePaths } from './pagePaths';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -929,7 +930,7 @@ const ReadwiseComparison = ({ onBack, onInstall }: { onBack: () => void, onInsta
               <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
                 <button
                   onClick={onInstall}
-                  className="w-full sm:w-auto bg-kindle-orange text-white px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
+                  className="w-full sm:w-auto bg-kindle-orange text-jet-black px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
                 >
                   <Chrome className="w-8 h-8" />
                   Add to Chrome
@@ -1389,7 +1390,7 @@ const ClippingsComparison = ({ onBack, onInstall }: { onBack: () => void, onInst
               <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
                 <button
                   onClick={onInstall}
-                  className="w-full sm:w-auto bg-kindle-orange text-white px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
+                  className="w-full sm:w-auto bg-kindle-orange text-jet-black px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
                 >
                   <Chrome className="w-8 h-8" />
                   Add to Chrome
@@ -1861,7 +1862,7 @@ const SnippetComparison = ({ onBack, onInstall }: { onBack: () => void, onInstal
               <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
                 <button
                   onClick={onInstall}
-                  className="w-full sm:w-auto bg-kindle-orange text-white px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
+                  className="w-full sm:w-auto bg-kindle-orange text-jet-black px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
                 >
                   <Chrome className="w-8 h-8" />
                   Add to Chrome
@@ -1966,19 +1967,14 @@ const FloatingShare = () => {
   );
 };
 
-export default function App() {
-  const [currentPage, setCurrentPage] = useState<'landing' | 'welcome' | 'privacy' | 'terms' | 'readwise-comparison' | 'clippings-comparison' | 'snippet-comparison' | 'blog' | 'changelog'>('landing');
+const base = import.meta.env.BASE_URL;
+const home = () => window.location.assign(base);
 
-  useEffect(() => {
-    const path = window.location.pathname;
-    if (path === '/alternative/readwise.html' || path === '/alternative/readwise') {
-      setCurrentPage('readwise-comparison');
-    } else if (path === '/alternative/clippings.html' || path === '/alternative/clippings') {
-      setCurrentPage('clippings-comparison');
-    } else if (path === '/alternative/snippet.html' || path === '/alternative/snippet') {
-      setCurrentPage('snippet-comparison');
-    }
-  }, []);
+export default function App() {
+  const path = window.location.pathname.slice(base.length).replace(/\/$/, '');
+  const currentPage = Object.entries(pagePaths).find(([, route]) =>
+    route === path || route.replace(/\.html$/, '') === path
+  )?.[0] ?? 'landing';
 
   useEffect(() => {
     if (currentPage === 'readwise-comparison') {
@@ -2088,19 +2084,9 @@ export default function App() {
         metaDescription.setAttribute('content', description);
       }
 
-      const canonical = document.querySelector('link[rel="canonical"]');
+      const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
       if (canonical) {
-        const baseUrl = "https://ais-dev-fkxiylxhbqrmrlqcp4ggjk-604092565861.us-east1.run.app";
-        let path = "/";
-        switch (currentPage) {
-          case 'welcome': path = "/welcome"; break;
-          case 'privacy': path = "/privacy"; break;
-          case 'terms': path = "/terms"; break;
-          case 'readwise-comparison': path = "/alternative/readwise.html"; break;
-          case 'clippings-comparison': path = "/alternative/clippings.html"; break;
-          case 'snippet-comparison': path = "/alternative/snippet.html"; break;
-        }
-        canonical.setAttribute('href', baseUrl + path);
+        canonical.href = new URL(base + (pagePaths[currentPage] ?? ''), window.location.origin).href;
       }
     };
 
@@ -2132,12 +2118,8 @@ export default function App() {
       {/* Navbar */}
       <header className="fixed top-0 left-0 right-0 z-50 border-b border-muted-slate/10 bg-canvas-white/80 backdrop-blur-md">
         <nav className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between" aria-label="Main navigation">
-          <button
-            onClick={() => {
-              setCurrentPage('landing');
-              window.scrollTo(0, 0);
-              window.history.pushState({}, '', '/');
-            }}
+          <a
+            href={base}
             className="flex items-center gap-3 hover:opacity-80 transition-opacity focus:outline-none focus:ring-2 focus:ring-kindle-orange/50 rounded-lg p-1"
             aria-label="KindleToNotion Home"
           >
@@ -2145,7 +2127,7 @@ export default function App() {
               <BookOpen className="w-6 h-6 text-white" aria-hidden="true" />
             </div>
             <span className="font-display font-bold text-2xl tracking-tight text-jet-black">KindleToNotion</span>
-          </button>
+          </a>
           <div className="hidden md:flex items-center gap-10">
             {currentPage === 'landing' && (
               <div className="flex items-center gap-10 text-sm font-semibold text-carbon-gray">
@@ -2156,7 +2138,7 @@ export default function App() {
             )}
             <button
               onClick={() => window.open('https://chromewebstore.google.com/detail/kindle2notion-extension/camgnmkmolfidaefoidblkkloimnmalo', '_blank')}
-              className="flex items-center gap-2 px-6 py-2.5 bg-kindle-orange text-white text-sm font-bold rounded-xl shadow-lg shadow-kindle-orange/20 hover:translate-y-[-2px] active:translate-y-[0px] transition-all focus:ring-2 focus:ring-offset-2 focus:ring-kindle-orange"
+              className="flex items-center gap-2 px-6 py-2.5 bg-kindle-orange text-jet-black text-sm font-bold rounded-xl shadow-lg shadow-kindle-orange/20 hover:translate-y-[-2px] active:translate-y-[0px] transition-all focus:ring-2 focus:ring-offset-2 focus:ring-kindle-orange"
             >
               <BrowserIcon className="w-4 h-4" aria-hidden="true" />
               Get Extension
@@ -2166,46 +2148,26 @@ export default function App() {
       </header>
 
       {currentPage === 'welcome' ? (
-        <WelcomePage onBack={() => setCurrentPage('landing')} />
+        <WelcomePage onBack={home} />
       ) : currentPage === 'blog' ? (
-        <BlogPage onBack={() => {
-          setCurrentPage('landing');
-          window.scrollTo(0, 0);
-          window.history.pushState({}, '', '/');
-        }} />
+        <BlogPage onBack={home} />
       ) : currentPage === 'changelog' ? (
-        <ChangelogPage onBack={() => {
-          setCurrentPage('landing');
-          window.scrollTo(0, 0);
-          window.history.pushState({}, '', '/');
-        }} />
+        <ChangelogPage onBack={home} />
       ) : currentPage === 'privacy' || currentPage === 'terms' ? (
-        <LegalPage type={currentPage} onBack={() => setCurrentPage('landing')} />
+        <LegalPage type={currentPage} onBack={home} />
       ) : currentPage === 'readwise-comparison' ? (
         <ReadwiseComparison
-          onBack={() => {
-            setCurrentPage('landing');
-            window.scrollTo(0, 0);
-            window.history.pushState({}, '', '/');
-          }}
+          onBack={home}
           onInstall={() => window.open('https://chromewebstore.google.com/detail/kindle2notion-extension/camgnmkmolfidaefoidblkkloimnmalo', '_blank')}
         />
       ) : currentPage === 'clippings-comparison' ? (
         <ClippingsComparison
-          onBack={() => {
-            setCurrentPage('landing');
-            window.scrollTo(0, 0);
-            window.history.pushState({}, '', '/');
-          }}
+          onBack={home}
           onInstall={() => window.open('https://chromewebstore.google.com/detail/kindle2notion-extension/camgnmkmolfidaefoidblkkloimnmalo', '_blank')}
         />
       ) : currentPage === 'snippet-comparison' ? (
         <SnippetComparison
-          onBack={() => {
-            setCurrentPage('landing');
-            window.scrollTo(0, 0);
-            window.history.pushState({}, '', '/');
-          }}
+          onBack={home}
           onInstall={() => window.open('https://chromewebstore.google.com/detail/kindle2notion-extension/camgnmkmolfidaefoidblkkloimnmalo', '_blank')}
         />
       ) : (
@@ -2235,7 +2197,7 @@ export default function App() {
                   <div className="flex flex-col sm:flex-row items-center gap-5">
                     <button
                       onClick={() => window.open('https://chromewebstore.google.com/detail/kindle2notion-extension/camgnmkmolfidaefoidblkkloimnmalo', '_blank')}
-                      className="w-full sm:w-auto bg-kindle-orange text-white px-12 py-6 rounded-2xl font-bold text-xl transition-all flex items-center justify-center gap-3 shadow-xl hover:translate-y-[-2px] active:translate-y-[0px]"
+                      className="w-full sm:w-auto bg-kindle-orange text-jet-black px-12 py-6 rounded-2xl font-bold text-xl transition-all flex items-center justify-center gap-3 shadow-xl hover:translate-y-[-2px] active:translate-y-[0px]"
                     >
                       <BrowserIcon className="w-6 h-6" />
                       Add to {browserInfo.name}
@@ -2616,7 +2578,7 @@ export default function App() {
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
                   <button
                     onClick={() => window.open('https://chromewebstore.google.com/detail/kindle2notion-extension/camgnmkmolfidaefoidblkkloimnmalo', '_blank')}
-                    className="w-full sm:w-auto bg-kindle-orange text-white px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
+                    className="w-full sm:w-auto bg-kindle-orange text-jet-black px-14 py-7 rounded-2xl font-bold text-2xl transition-all flex items-center justify-center gap-4 shadow-2xl shadow-kindle-orange/20 hover:scale-105 active:scale-100"
                   >
                     <BrowserIcon className="w-8 h-8" />
                     Add to {browserInfo.name}
@@ -2709,40 +2671,28 @@ export default function App() {
                 <h5 className="text-xs font-bold text-jet-black uppercase tracking-widest">Compare</h5>
                 <ul className="space-y-3 text-sm text-carbon-gray text-left">
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('readwise-comparison');
-                        window.scrollTo(0, 0);
-                        window.history.pushState({}, '', '/alternative/readwise.html');
-                      }}
+                    <a
+                      href={base + pagePaths['readwise-comparison']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Kindle To Notion vs Readwise
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('clippings-comparison');
-                        window.scrollTo(0, 0);
-                        window.history.pushState({}, '', '/alternative/clippings.html');
-                      }}
+                    <a
+                      href={base + pagePaths['clippings-comparison']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Kindle To Notion vs Clippings.io
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('snippet-comparison');
-                        window.scrollTo(0, 0);
-                        window.history.pushState({}, '', '/alternative/snippet.html');
-                      }}
+                    <a
+                      href={base + pagePaths['snippet-comparison']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Kindle To Notion vs Snippet
-                    </button>
+                    </a>
                   </li>
                 </ul>
               </div>
@@ -2750,26 +2700,20 @@ export default function App() {
                 <h5 className="text-xs font-bold text-jet-black uppercase tracking-widest">Legal</h5>
                 <ul className="space-y-3 text-sm text-carbon-gray text-left">
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('privacy');
-                        window.scrollTo(0, 0);
-                      }}
+                    <a
+                      href={base + pagePaths['privacy']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Privacy Policy
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('terms');
-                        window.scrollTo(0, 0);
-                      }}
+                    <a
+                      href={base + pagePaths['terms']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Terms of Service
-                    </button>
+                    </a>
                   </li>
                 </ul>
               </div>
@@ -2777,39 +2721,28 @@ export default function App() {
                 <h5 className="text-xs font-bold text-jet-black uppercase tracking-widest">Resources</h5>
                 <ul className="space-y-3 text-sm text-carbon-gray text-left">
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('blog');
-                        window.scrollTo(0, 0);
-                        window.history.pushState({}, '', '/blog');
-                      }}
+                    <a
+                      href={base + pagePaths['blog']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Blog
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('changelog');
-                        window.scrollTo(0, 0);
-                        window.history.pushState({}, '', '/changelog');
-                      }}
+                    <a
+                      href={base + pagePaths['changelog']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Changelog
-                    </button>
+                    </a>
                   </li>
                   <li>
-                    <button
-                      onClick={() => {
-                        setCurrentPage('welcome');
-                        window.scrollTo(0, 0);
-                      }}
+                    <a
+                      href={base + pagePaths['welcome']}
                       className="hover:text-kindle-orange transition-colors text-left w-full"
                     >
                       Welcome Guide
-                    </button>
+                    </a>
                   </li>
                   <li><a href="https://machina-labs.gitbook.io/kindle-to-notion" target="_blank" rel="noopener noreferrer" className="hover:text-kindle-orange transition-colors">Documentation</a></li>
                   <li><a href="#" className="hover:text-kindle-orange transition-colors">Help Center</a></li>

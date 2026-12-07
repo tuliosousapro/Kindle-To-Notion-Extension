@@ -4,20 +4,76 @@
 
 | Priority | Affected files | Problem | Proposed fix | Status |
 | --- | --- | --- | --- | --- |
-| Medium | `source/{chrome,edge,mozilla}/onboarding.js` | The "Testing Connection" step is a two-second timer followed by a storage write; it never verifies Notion credentials or database access. | Decide between an actual authenticated data-source/property check and honestly labeling this action as saving settings. | Open; requires agreement on setup behavior and failure handling. Empty credentials and whitespace-only property names are now rejected locally. |
-| Medium | `source/{chrome,edge,mozilla}/{batchExportUI,popup,background,batchExport}.js` | Batch success checks and popup engagement seeding infer success from the English word "error". German failures begin with "Fehler"; transport responses can also contain `success:false,error` rather than `status`. | Adopt one explicit success/error response contract across producers and consumers, preserving localized display text separately. | Open; coordinated message-interface change requires review. |
-| Medium | `source/{chrome,edge,mozilla}/background.js` | Book lookup uses title alone and the first result. Concurrent exports or partially completed multi-batch writes have no transaction/reconciliation mechanism; count repair is best-effort. | Decide book identity (e.g. ASIN versus title/author), duplicate handling and recovery semantics before changing existing Notion pages. | Open. Count updates now follow successful existing-page appends; comprehensive partial-write recovery remains unresolved. |
-| Medium | `source/{chrome,edge,mozilla}/{engagement,popup,background}.js`, `backend/srs.js` | Popup and background engagement state updates share storage without serialization, and SRS vault writes use read-modify-write snapshots. Overlapping operations can lose updates. | Review ownership/serialization for storage mutations and define expected reminder/review behavior across popup lifetimes. | Open. Popup review clicks are now guarded and advance only after a successful response; this does not solve concurrent vault writes. |
-| Low | `source/{chrome,edge,mozilla}/{contentScript,batchExport}.js` | Location/bookmark selectors mostly recognize English/Portuguese; batch parsing intentionally omits bookmarks. A global scrubber can be used as a fallback location for multiple highlights. | Validate real region-specific notebook fixtures and decide batch bookmark parity before changing extraction heuristics. | Open; Chrome's existing author correction is now applied consistently to all three builds. |
-| Low | `scripts/sync-pages.js`, `docs/`, `source/{chrome,edge,mozilla}/` | None of the four expected onboarding files exists under `docs/`, and identical-name browser copies already exist under each browser source. The script cannot establish which copy is canonical. | Decide the source-of-truth location and make the script's paths match it. | Open; missing-input silent success is fixed. No copy ran because the canonical source remains undecided. |
+
+| Low | Regional Kindle notebook parsing | Real regional notebook markup has not been supplied. | Verify the shared single and batch parser against redacted examples from supported regions. | Open. Synthetic German, English and Portuguese cases do not establish live regional coverage. |
+| Medium | Notion export recovery | Separate browser installations can still race on the same remote database. Old partial writes may already contain detached notes or duplicate pages. | Validate cross-client reconciliation on a test database before changing existing user pages. | Open. Single-worker writes and ordinary interrupted append retries are covered locally. |
 
 ## Deferred Issues
+
+- Blog newsletter signup — owner plans to connect both existing forms later. Excluded from active UI work until a subscription service is selected.
+
+- The original brand guide calls for animated ambient shapes and allows glass panels. The current design brief calls for solid surfaces and restrained motion. The canonical guide records both decisions. A product-wide change to the shipped effects is deferred for owner review.
 
 - **Credential-storage isolation** — Following the completed message-authorization checks, the owner requested moving on and returning to the remaining credential/configuration work later on 2026-12-03. Details and compatibility constraints remain in the ignored security report.
 - **OAuth callback deferral (historical)** — Deferred on 2026-12-03; superseded by the owner-authorized retirement on 2026-12-05. Application retirement is deployed; provider registration cleanup is pending sign-in.
 - **Landing page dark mode** was reverted after a layout regression. The project records that decision and the need for layout testing in `tasks/todo.md` and `tasks/lessons.md`.
 
 ## Resolved Issues
+
+### Approved export, review and bookmark changes
+
+All three packages serialize exports in their background worker. New pages store the validated Amazon product URL in the title text link. Within the exact-title lookup a stored ASIN takes priority, and a legacy page requires a matching known author. Ambiguous titles still stop before a page write. Retries reread stored blocks, keep quotes and notes together in each write, compare existing bookmarks, and revisit the count summary. A manual title change in Notion can still prevent the title lookup from finding the page.
+
+The background owns engagement mutations and serializes claims from popup and alarm. Vault mutations, including daily queue generation and clearing, share a separate queue. Batch export uses the single-book annotation helpers on its fetched document and accepts bookmark-only books. Chapter groups can contain bookmarks without highlights.
+
+Validation used simulated extension and Notion APIs. Worker tests exercise conflicting authors and ASINs, interrupted creation and retry, simultaneous reminder claims and overlapping vault writes. A DOM regression covers a fetched German bookmark. No production data was used.
+
+
+### 2026-12-06 — Onboarding synchronization and highlight locations
+
+The four onboarding inputs were byte-identical in Chrome, Edge and Firefox. The synchronization script now reads the shipped Chrome files and copies them to the other two packages. The design plan records that choice. Running the script copied all eight destinations successfully.
+
+Removed the document-wide reader position fallback in all three content scripts. A regression check verifies that an annotation retains its own position and that an annotation without location metadata stays blank even when the reader displays a page number. Root lint, all 67 Jest tests and the whitespace check passed. Regional parsing and batch bookmark coverage remain open.
+
+### 2026-12-06 — Stop exports with ambiguous Notion titles
+
+Chrome, Edge and Firefox now query for up to two matching pages and stop the affected book before any page or block write when multiple matches are present. The single-export popup displays the localized reason. Batch export names the skipped book in its toast and continues. Changed the three background handlers, batch popup controllers, locale catalogs and the shared background regression suite.
+
+All 67 root tests and extension lint passed. Mock Notion responses covered two matching pages and a paginated result in each distribution. Both cases made only the lookup request. Live Notion writes and visual toast checks were not performed.
+
+### 2026-12-06 — Export counts follow confirmed outcomes
+
+The background export handler now returns a boolean success flag alongside its existing status message. The batch relay reports a missing reply as a failure. Batch counts and single-export engagement use the flag across Chrome, Edge and Firefox. An already up-to-date book remains a successful check. Updated background.js, contentScript.js, batchExport.js, batchExportUI.js and popup.js in each package, plus the existing export privacy and background tests.
+
+Root lint and all 67 tests passed. Chromium rendered one success and one failure at 390 and 1280 px using the popup markup, styles, batch controller and simulated German replies. Live Notion writes were outside this check.
+### 2026-12-06 — Manual onboarding describes the local save
+
+The former Test Connection button simulated a network check with a timer. Each browser package now reuses the localized Save Settings label, writes the validated settings and completion flag together, and opens the popup after success. A failed write shows a localized retry message and keeps the fields editable. Changed onboarding HTML, JavaScript, locale dictionaries and tests/popupBehavior.test.js. Root lint and all 58 tests passed, including simulated write failure and retry in each distribution. The focused English button was inspected in Chromium at 320 and 1280 px.
+
+### 2026-12-06 — Readable popup status indicators
+
+The former color-only indicators now describe the active Kindle notebook and locally saved Notion configuration. Updated popup.html, popup.js and eight locale dictionaries in each browser package. Chromium checks at 390 and 1280 px verified the inactive and active English labels with simulated tab and storage data. All 58 tests and root lint passed.
+
+### 2026-12-06 — Distinguish empty Kindle libraries from failed scans
+
+The batch popup previously reported an empty library after messaging failures. Each browser package now checks the scan response before inspecting the book count. Its existing status region gives a localized retry instruction on failure and an empty result only after a successful scan. Updated batchExportUI.js and the eight locale dictionaries in each package.
+
+Chromium checks at 390 and 1280 px verified empty, missing and malformed responses and restored export controls with simulated extension APIs. Root lint and all 58 tests passed.
+
+### 2026-12-06 — Shareable site navigation
+
+The footer previously changed React state independently of the URL. App.tsx now resolves pages from the URL and uses native links. The shared pagePaths.ts map also drives static HTML entries in vite.config.ts for GitHub Pages. Chromium verified all eight footer destinations, reload, Back, Forward and Home at 390 and 1280 px against the locally served production build under its repository prefix. Docs TypeScript and build checks passed.
+
+### 2026-12-06 — Orange action button contrast
+
+Changed the foreground utility in App.tsx, WelcomePage.tsx and BlogPage.tsx to Jet Black. Solid Kindle Orange button labels now measure 8.13:1 (previously 2.14:1). Chromium confirmed the rendered install colors at 390 and 1280 px in default, hover and focused states. The docs type check and production build passed with the previously recorded Vite warnings.
+
+
+### 2026-12-05 — Onboarding fits a narrow viewport
+
+At 320 CSS px, the five-step guide kept a 360 px body even after its narrow-screen padding and button rules applied. Chromium showed clipped welcome copy, primary and secondary actions extending past the edge, and a document width of 360 px. Added `max-width: 100%` to the existing body rule in `source/{chrome,edge,mozilla}/onboarding.css`. The guide now fits the available space with 16 px side padding at 320 px and retains its centered 360 px column on desktop. **Status:** resolved in local browser layout checks.
+
+Design documentation for this review is in [the canonical brand guide](knowledge-base/07-design-system/BRAND_GUIDELINES.md) and [the implementation plan](knowledge-base/07-design-system/PLAN.md). Both requested paths were missing. The original `assets/BRAND_GUIDELINES.md` now links to the current guide and retains its historical content.
 
 ### 2026-12-05 — Paginated Notion database discovery
 
@@ -126,6 +182,12 @@ The optional callback writes `code` and `state` into JavaScript strings in an HT
 - **Status:** Resolved for the callback encoding issue. Recipient-origin validation is tracked separately above.
 
 ## Validation
+
+### 2026-12-05 — UI/UX audit and onboarding reflow
+
+- Opened the local landing page, welcome guide, three comparison pages, blog list and article, changelog, privacy policy and terms in Chromium at 1280 and 390 px. Compared desktop and mobile screenshots. Reviewed the popup’s Export, Review and Settings tabs, manual configuration, disconnected and empty review states, and the empty library scan using simulated browser data.
+- Rendered each package’s shipped English onboarding page in Chromium at 320, 360, 390 and 1280 px, with extension APIs simulated. Checked all five steps plus the database picker, forward keyboard activation and Back navigation. All 72 layout checks passed. At 320 px the document measured 320 px and the visible headings, text, fields and actions stayed inside it. At 1280 px the body measured 360 px. Compared the welcome and settings screenshots and verified visible keyboard focus on Get Started. Its resting white-on-Jet-Black label measured 17.40:1.
+- `npm test -- --runInBand` passed all 58 tests. `npm run lint` and `npm --prefix docs run lint` (TypeScript) passed. `npm --prefix docs run build` passed with the previously recorded Vite config-loader and bundle-size warnings. Native Firefox/Edge popup sizing, physical devices and live Notion authorization were outside the browser simulation.
 
 ### 2026-12-04 — Production response-header follow-up pending sign-in
 
