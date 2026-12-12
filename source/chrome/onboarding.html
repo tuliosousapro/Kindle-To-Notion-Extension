@@ -14,42 +14,39 @@
 <body>
   <!-- Onboarding Container -->
   <div id="onboarding-container" class="onboarding-container">
-    <!-- Progress Bar -->
+    <header class="setup-brand"><img src="icons/icon48.png" width="28" height="28" alt=""><span data-i18n="appTitle">Kindle to Notion</span></header>
     <div class="onboarding-progress">
       <div class="progress-bar">
         <div class="progress-fill" id="progress-fill"></div>
       </div>
       <div class="step-indicators">
-        <div class="step-dot active" data-step="1"></div>
-        <div class="step-dot" data-step="2"></div>
-        <div class="step-dot" data-step="3"></div>
-        <div class="step-dot" data-step="4"></div>
-        <div class="step-dot" data-step="5"></div>
+        <div class="step-dot" aria-current="step" data-step="1">1</div>
+        <div class="step-dot" data-step="2">2</div>
+        <div class="step-dot" data-step="3">3</div>
+        <div class="step-dot" data-step="4">4</div>
+        <div class="step-dot" data-step="5">5</div>
       </div>
     </div>
 
     <!-- Step 1: Welcome -->
     <div class="onboarding-step active" id="step-1">
       <div class="step-content">
-        <div class="step-icon">
-          <img src="icons/icon96.png" alt="Kindle to Notion" class="welcome-icon">
-        </div>
-        <h1 data-i18n="onboardingWelcomeTitle">Welcome to Kindle to Notion!</h1>
+        <h1 tabindex="-1" data-i18n="onboardingWelcomeTitle">Welcome to Kindle to Notion!</h1>
         <p class="step-description" data-i18n="onboardingWelcomeDesc">
           Sync your Kindle highlights and notes to Notion with just one click.
           Let's get you set up in a few simple steps.
         </p>
         <div class="feature-highlights">
           <div class="feature-item">
-            <span class="feature-icon">📚</span>
+
             <span data-i18n="onboardingFeature1">Export all your Kindle highlights</span>
           </div>
           <div class="feature-item">
-            <span class="feature-icon">⚡</span>
+
             <span data-i18n="onboardingFeature2">One-click sync to Notion</span>
           </div>
           <div class="feature-item">
-            <span class="feature-icon">🎯</span>
+
             <span data-i18n="onboardingFeature3">Organize by book and author</span>
           </div>
         </div>
@@ -61,13 +58,7 @@
     <!-- Step 2: Notion Integration -->
     <div class="onboarding-step" id="step-2">
       <div class="step-content">
-        <div class="step-icon">
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14,2 14,8 20,8"></polyline>
-          </svg>
-        </div>
-        <h2 data-i18n="onboardingConnectTitle">Connect to Notion</h2>
+        <h2 tabindex="-1" data-i18n="onboardingConnectTitle">Connect to Notion</h2>
         <p class="step-description" data-i18n="onboardingConnectDesc">
           First, we need to connect your Notion account. You'll need a Notion API token and database ID.
         </p>
@@ -104,15 +95,7 @@
     <!-- Step 3: Settings Configuration -->
     <div class="onboarding-step" id="step-3">
       <div class="step-content">
-        <div class="step-icon">
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path
-              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1 1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-            </path>
-          </svg>
-        </div>
-        <h2 data-i18n="onboardingConfigureTitle">Configure Your Settings</h2>
+        <h2 tabindex="-1" data-i18n="onboardingConfigureTitle">Configure Your Settings</h2>
         <p class="step-description" data-i18n="onboardingConfigureDesc">
           Choose how you want to connect to Notion: OAuth (recommended) or manual token entry.
         </p>
@@ -121,8 +104,8 @@
         <div class="oauth-section">
           <h3>🔐 <span data-i18n="onboardingOAuthTitle">OAuth Connection (Recommended)</span></h3>
           <p data-i18n="onboardingOAuthDesc">Connect securely with one click using OAuth authentication.</p>
-          <button class="btn-primary" id="connect-oauth" style="margin-bottom: 20px;">
-            <span class="oauth-icon">🔗</span> <span data-i18n="connectWithNotion">Connect with Notion</span>
+          <button class="btn-primary" id="connect-oauth">
+ <span data-i18n="connectWithNotion">Connect with Notion</span>
           </button>
           <div id="oauth-status" class="oauth-status" style="display: none;">
             <span class="status-icon">✅</span>
@@ -131,14 +114,14 @@
           </div>
 
           <!-- Database Selection (shown after OAuth success) -->
-          <div id="database-selection" class="database-selection" style="display: none; margin-top: 20px;">
-            <h4 style="margin-bottom: 12px;">📚 <span data-i18n="onboardingSelectDatabase">Select Your Database</span>
+          <div id="database-selection" class="database-selection" style="display: none;">
+            <h4>📚 <span data-i18n="onboardingSelectDatabase">Select Your Database</span>
             </h4>
-            <p style="margin-bottom: 12px; color: var(--text-secondary); font-size: 14px;"
+            <p
               data-i18n="onboardingSelectDatabaseDesc">
               Choose the Notion database where you want to store your Kindle highlights.
             </p>
-            <select id="database-dropdown" class="form-input" style="margin-bottom: 12px;">
+            <select id="database-dropdown" class="form-input">
               <option value="" data-i18n="onboardingLoadingDatabases">Loading databases...</option>
             </select>
             <button class="btn-primary" id="confirm-database" data-i18n="onboardingContinueDatabase">
@@ -147,12 +130,12 @@
           </div>
 
           <!-- Manual Entry Fallback (shown if database fetch fails) -->
-          <div id="database-manual-entry" style="display: none; margin-top: 20px;">
-            <p style="color: var(--text-secondary); font-size: 14px;" data-i18n="onboardingManualEntryFallback">
+          <div id="database-manual-entry" style="display: none;">
+            <p data-i18n="onboardingManualEntryFallback">
               Or enter your database ID manually:
             </p>
             <input type="text" id="manual-database-input" class="form-input" placeholder="Enter database ID"
-              style="margin-bottom: 12px;">
+             >
             <button class="btn-secondary" id="confirm-manual-database" data-i18n="onboardingContinueManual">
               Continue with Manual Entry
             </button>
@@ -199,13 +182,7 @@
     <!-- Step 4: Kindle Access -->
     <div class="onboarding-step" id="step-4">
       <div class="step-content">
-        <div class="step-icon">
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-          </svg>
-        </div>
-        <h2 data-i18n="onboardingKindleTitle">Access Your Kindle Highlights</h2>
+        <h2 tabindex="-1" data-i18n="onboardingKindleTitle">Access Your Kindle Highlights</h2>
         <p class="step-description" data-i18n="onboardingKindleDesc">
           Now you need to navigate to your Kindle highlights page to start syncing.
         </p>
@@ -243,27 +220,21 @@
     <!-- Step 5: First Sync -->
     <div class="onboarding-step" id="step-5">
       <div class="step-content">
-        <div class="step-icon">
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-            <polyline points="22,4 12,14.01 9,11.01"></polyline>
-          </svg>
-        </div>
-        <h2 data-i18n="onboardingReadyTitle">Ready to Sync!</h2>
+        <h2 tabindex="-1" data-i18n="onboardingReadyTitle">Ready to Sync!</h2>
         <p class="step-description" data-i18n="onboardingReadyDesc">
           Everything is set up! You're now ready to export your Kindle highlights to Notion.
         </p>
         <div class="sync-preview">
           <div class="sync-item">
-            <span class="sync-icon">📖</span>
+
             <span data-i18n="onboardingSyncItem1">Extract highlights from your Kindle books</span>
           </div>
           <div class="sync-item">
-            <span class="sync-icon">📝</span>
+
             <span data-i18n="onboardingSyncItem2">Format them as Notion blocks</span>
           </div>
           <div class="sync-item">
-            <span class="sync-icon">☁️</span>
+
             <span data-i18n="onboardingSyncItem3">Save to your Notion database</span>
           </div>
         </div>
@@ -274,20 +245,6 @@
         <button class="btn-primary" id="finish-setup" data-i18n="onboardingFinish">Start Using the Extension</button>
         <button class="btn-secondary" id="back-to-kindle">Back</button>
       </div>
-    </div>
-  </div>
-
-  <!-- Overlay for highlighting elements -->
-  <div id="highlight-overlay" class="highlight-overlay hidden"></div>
-
-  <!-- Tooltip for guided tour -->
-  <div id="guide-tooltip" class="guide-tooltip hidden">
-    <div class="tooltip-content">
-      <div class="tooltip-arrow"></div>
-      <h4 id="tooltip-title"></h4>
-      <p id="tooltip-description"></p>
-      <button class="btn-primary" id="tooltip-next" data-i18n="tooltipNext">Next</button>
-      <button class="btn-secondary" id="tooltip-skip" data-i18n="tooltipSkipTour">Skip Tour</button>
     </div>
   </div>
 

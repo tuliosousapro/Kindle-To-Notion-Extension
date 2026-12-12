@@ -10,6 +10,10 @@ Use the [brand guidelines](BRAND_GUIDELINES.md) when choosing colors, type and i
 
 Use `text-jet-black` for button labels on `bg-kindle-orange`. This pairing provides 8.13:1 text contrast on a solid fill.
 
+The Chrome extension uses a solid dark masthead, orange primary actions, an underlined active navigation button and a status footer. Review excerpts use a serif reading face. Chrome onboarding uses the same masthead and a numbered five-step track. Keep these changes Chrome-only pending review.
+
+Chrome popup sizing uses a preferred width of 380 px and a maximum of 100% of the available width.
+
 The popup status strip pairs each dot with a localized text label. Kindle reflects the active tab. Notion reflects saved credentials and a database ID.
 
 Count a book as successfully exported only when the background handler confirms success. Localized status messages provide feedback independently of that count.
@@ -20,6 +24,6 @@ Manual onboarding labels its local storage action “Save Settings.” Show comp
 
 ## Onboarding width
 
-The centered body has a preferred width of 360 CSS px and a maximum of 100% of its container. The existing breakpoint at 360 px supplies 1 rem container padding and full-width actions. At 320 px the headings wrap and the controls fit inside those gutters. At wider widths the column stays centered at 360 px.
+Chrome onboarding is centered at up to 420 CSS px and uses 16 px horizontal gutters at widths of 360 px and below. Edge and Firefox currently use a 360 px onboarding column.
 
-When changing this layout, check the welcome, connection, settings, Kindle and completion steps. Include database selection, long labels, keyboard activation and Back navigation. Edit the four onboarding files in source/chrome and run `node scripts/sync-pages.js` to copy them to Edge and Firefox.
+When changing this layout, check the welcome, connection, settings, Kindle and completion steps. Include database selection, long labels, keyboard activation and Back navigation. Chrome styles read `aria-pressed` on popup navigation buttons and `aria-current="step"` on the setup indicator. The active panel and visible setup screen use the `active` class. The synchronization script copies Chrome onboarding to both other packages; run it only once that rollout is approved.

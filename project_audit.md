@@ -20,6 +20,20 @@
 
 ## Resolved Issues
 
+### 2026-12-07 — Chrome extension interface refactor
+
+Replaced the Chrome popup and five-step onboarding styles. The popup groups notebook destinations beneath the export action, places connection status after the active panel and presents review excerpts in a reading layout. Onboarding uses a numbered progress track and moves keyboard focus to the new step heading. Changes are in the Chrome popup and onboarding HTML, CSS and presentation JavaScript.
+
+Chromium rendered the shipped pages with simulated extension APIs. Verified tab switching at 320, 380 and 1280 px and forward/back navigation through the first three setup steps. Review preview uses sample data. Root lint and 73 extension tests passed. Native toolbar sizing, live OAuth and live Notion export remain unverified for this redesign. Cross-browser adoption awaits owner review.
+
+Cleanup removed the unused tour overlay and tooltip, empty spinner graphic and obsolete review animation hooks. The loading overlay still displays progress text, and review actions retain their in-flight guard. Popup tabs and step indicators now use their accessibility attributes for selected styling. After cleanup, root lint and all 73 tests passed. Chromium repeated the three-width panel and onboarding navigation checks.
+
+
+### 2026-12-07 — Chrome popup fits a narrow viewport
+
+The fixed 380 px body clipped Export actions and the Settings tab at 320 px. A maximum width in `source/chrome/popup.css` lets the existing layout reflow. Chromium checks with simulated extension APIs switched through Export, Review and Settings at 320, 380 and 1280 px. At 320 px all three panels end at 304 px, preserving the 16 px gutter. At wider sizes the body measures 380 px. Root lint and all 73 tests passed. Native toolbar sizing and translated layouts were not exercised. Edge and Firefox rollout awaits owner review.
+
+
 ### 2026-12-07 — Keep alternate highlight markup in batch exports
 
 The batch parser recognized fewer highlight and note selectors than single-book export. A mixed notebook could silently omit passages. Updated `source/{chrome,edge,mozilla}/batchExport.js` to recognize the alternate wrappers, text nodes and colors while preserving direct sibling notes. Added a mixed-layout regression to `tests/authorExtraction.test.js`. The parser reads both layouts in document order and attaches a note only to the immediately preceding highlight. The regression tests share one setup that loads the shipped scripts in manifest order. After cleanup, all 73 extension tests, root lint and the whitespace check passed.

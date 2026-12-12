@@ -47,7 +47,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       // Show onboarding
       showStep(1);
-      updateProgress();
     });
   }
 
@@ -55,11 +54,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   function showStep(stepNumber) {
     // Hide all steps
     steps.forEach(step => step.classList.remove('active'));
-    stepDots.forEach(dot => dot.classList.remove('active'));
+    stepDots.forEach(dot => {
+      const active = Number(dot.dataset.step) === stepNumber;
+      if (active) dot.setAttribute('aria-current', 'step');
+      else dot.removeAttribute('aria-current');
+    });
 
     // Show current step
-    document.getElementById(`step-${stepNumber}`).classList.add('active');
-    document.querySelector(`[data-step="${stepNumber}"]`).classList.add('active');
+    const step = document.getElementById(`step-${stepNumber}`);
+    step.classList.add('active');
+    if (stepNumber !== currentStep) step.querySelector('h1, h2').focus();
 
     currentStep = stepNumber;
     updateProgress();
@@ -326,42 +330,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     toast.className = `toast-notification show toast-${type}`;
     toast.textContent = message;
 
-    // Apply styles matching popup.css
-    toast.style.cssText = `
-        position: fixed;
-        bottom: 20px;
-        left: 50%;
-        transform: translateX(-50%) translateY(0);
-        background: ${type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#1A1A1A'};
-        color: white;
-        padding: 10px 20px;
-        border-radius: 9999px;
-        font-size: 13px;
-        z-index: 10000;
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        opacity: 0;
-        transition: all 0.3s ease;
-      `;
-
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
     document.body.appendChild(toast);
-
-    // Trigger animation
-    requestAnimationFrame(() => {
-      toast.style.opacity = '1';
-      toast.style.transform = 'translateX(-50%) translateY(0)';
-    });
-
-    setTimeout(() => {
-      toast.style.opacity = '0';
-      toast.style.transform = 'translateX(-50%) translateY(20px)';
-      setTimeout(() => {
-        if (document.body.contains(toast)) {
-          document.body.removeChild(toast);
-        }
-      }, 300);
-    }, 3000);
+    setTimeout(() => toast.remove(), 3000);
   }
 });

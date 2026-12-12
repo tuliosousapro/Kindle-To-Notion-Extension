@@ -18,8 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   })();
 
   // DOM Elements
-  const tabExportBtn = document.getElementById('tab-export-btn');
-  const tabSettingsBtn = document.getElementById('tab-settings-btn');
+  const tabButtons = document.querySelectorAll('.tab-btn');
 
   const tokenInput = document.getElementById('token');
   const databaseIdInput = document.getElementById('databaseId');
@@ -250,9 +249,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Tab switching
   function switchTab(targetTab) {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    tabButtons.forEach(button => {
+      const selected = button.dataset.tab === targetTab;
+      button.setAttribute('aria-pressed', String(selected));
+    });
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-    document.getElementById(`tab-${targetTab}-btn`).classList.add('active');
     document.getElementById(`${targetTab}-panel`).classList.add('active');
 
     if (targetTab === 'review') {
@@ -260,9 +261,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  tabExportBtn.addEventListener('click', () => switchTab('export'));
-  tabSettingsBtn.addEventListener('click', () => switchTab('settings'));
-  document.getElementById('tab-review-btn').addEventListener('click', () => switchTab('review'));
+  tabButtons.forEach(button => {
+    button.addEventListener('click', () => switchTab(button.dataset.tab));
+  });
 
   // Toggle token visibility
   toggleTokenIcon.addEventListener('click', () => {
@@ -564,10 +565,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const h = list[index];
-    const card = document.getElementById('reviewCard');
-
-    // Remove exit animation class
-    card.classList.remove('card-exit');
 
     document.getElementById('reviewProgress').textContent = `${index + 1} / ${total}`;
     document.getElementById('reviewColorDot').setAttribute('data-color', h.color || 'default');
@@ -596,9 +593,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!h || starredMode || reviewInFlight) return;
     reviewInFlight = true;
 
-    const card = document.getElementById('reviewCard');
-    card.classList.add('card-exit');
-
     // Mark reviewed in background
     chrome.runtime.sendMessage({
       action: 'srs_markReviewed',
@@ -607,7 +601,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, (result) => {
       if (chrome.runtime.lastError || !result || result.error) {
         reviewInFlight = false;
-        card.classList.remove('card-exit');
         showToast(chrome.runtime.lastError?.message || result?.error || 'Review could not be saved. Please try again.');
         return;
       }
