@@ -123,14 +123,10 @@ window.I18n = {
     // Basic text content elements
     document.querySelectorAll('[data-i18n]').forEach(element => {
       const key = element.getAttribute('data-i18n');
-      if (key) {
+      if (key && isSafeI18nKey(key)) {
         const message = this.getMessage(key);
         if (message) {
-          if (isSafeI18nKey(key)) {
-            setSafeHTML(element, message);
-          } else {
-            element.textContent = message;
-          }
+          element.textContent = message;
         }
       }
     });
