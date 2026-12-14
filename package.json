@@ -28,7 +28,7 @@
     "globals": "^17.15.0",
     "jest": "^30.5.1",
     "jest-environment-jsdom": "^30.5.2",
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.2.0"
   },
   "overrides": {
     "glob": "15.0.0",
