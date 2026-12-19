@@ -1,3 +1,6 @@
+import { createQueue } from './queue.js';
+const enqueue = createQueue();
+
 /**
  * Spaced Repetition System (SRS) Engine — Kindle2Notion
  *
@@ -169,38 +172,40 @@ export async function initSRS() {
  * @returns {number} Count of newly added highlights
  */
 export async function cacheHighlights({ title, author, highlights, notionPageId }) {
-    const vault = await loadVault();
-    let newCount = 0;
+    return enqueue(async () => {
+        const vault = await loadVault();
+        let newCount = 0;
 
-    for (const h of highlights) {
-        if (!h.text || h.text.trim().length === 0) continue;
+        for (const h of highlights) {
+            if (!h.text || h.text.trim().length === 0) continue;
 
-        const id = generateId(title, h.text);
+            const id = generateId(title, h.text);
 
-        if (!vault.highlights[id]) {
-            vault.highlights[id] = {
-                id,
-                bookTitle: title,
-                author,
-                text: h.text,
-                note: h.note || '',
-                chapter: h.chapter || '',
-                color: h.color || 'default',
-                location: h.location || '',
-                notionPageId: notionPageId || '',
-                addedAt: Date.now(),
-                reviewCount: 0,
-                lastReviewedAt: null,
-                interval: 1,
-                starred: false
-            };
-            newCount++;
+            if (!vault.highlights[id]) {
+                vault.highlights[id] = {
+                    id,
+                    bookTitle: title,
+                    author,
+                    text: h.text,
+                    note: h.note || '',
+                    chapter: h.chapter || '',
+                    color: h.color || 'default',
+                    location: h.location || '',
+                    notionPageId: notionPageId || '',
+                    addedAt: Date.now(),
+                    reviewCount: 0,
+                    lastReviewedAt: null,
+                    interval: 1,
+                    starred: false
+                };
+                newCount++;
+            }
         }
-    }
 
-    await saveVault(vault);
-    console.log(`[SRS] Cached ${newCount} new highlights (${Object.keys(vault.highlights).length} total in vault)`);
-    return newCount;
+        await saveVault(vault);
+        console.log(`[SRS] Cached ${newCount} new highlights (${Object.keys(vault.highlights).length} total in vault)`);
+        return newCount;
+    });
 }
 
 /**
@@ -210,28 +215,30 @@ export async function cacheHighlights({ title, author, highlights, notionPageId 
  * @returns {Array} Highlight entries for today's review
  */
 export async function getDailyReview(count) {
-    const vault = await loadVault();
-    const today = new Date().toISOString().split('T')[0];
-    const dailyCount = count || vault.settings.dailyCount;
-    const allHighlights = Object.values(vault.highlights);
+    return enqueue(async () => {
+        const vault = await loadVault();
+        const today = new Date().toISOString().split('T')[0];
+        const dailyCount = count || vault.settings.dailyCount;
+        const allHighlights = Object.values(vault.highlights);
 
-    if (allHighlights.length === 0) return [];
+        if (allHighlights.length === 0) return [];
 
-    // Return cached queue if same day and still has items
-    if (vault.todayDate === today && vault.todayQueue.length > 0) {
-        return vault.todayQueue
-            .map(id => vault.highlights[id])
-            .filter(Boolean);
-    }
+        // Return cached queue if same day and still has items
+        if (vault.todayDate === today && vault.todayQueue.length > 0) {
+            return vault.todayQueue
+                .map(id => vault.highlights[id])
+                .filter(Boolean);
+        }
 
-    // Generate fresh queue
-    const selected = selectReviewHighlights(allHighlights, dailyCount);
+        // Generate fresh queue
+        const selected = selectReviewHighlights(allHighlights, dailyCount);
 
-    vault.todayQueue = selected.map(h => h.id);
-    vault.todayDate = today;
-    await saveVault(vault);
+        vault.todayQueue = selected.map(h => h.id);
+        vault.todayDate = today;
+        await saveVault(vault);
 
-    return selected;
+        return selected;
+    });
 }
 
 /**
@@ -245,38 +252,40 @@ export async function getDailyReview(count) {
  * @returns {Object|null} Updated highlight entry
  */
 export async function markReviewed(highlightId, action = 'dismiss') {
-    const vault = await loadVault();
-    const highlight = vault.highlights[highlightId];
-    if (!highlight) return null;
+    return enqueue(async () => {
+        const vault = await loadVault();
+        const highlight = vault.highlights[highlightId];
+        if (!highlight) return null;
 
-    const today = new Date().toISOString().split('T')[0];
+        const today = new Date().toISOString().split('T')[0];
 
-    highlight.lastReviewedAt = Date.now();
-    highlight.reviewCount++;
+        highlight.lastReviewedAt = Date.now();
+        highlight.reviewCount++;
 
-    switch (action) {
-        case 'star':
-            highlight.starred = true;
-            highlight.interval = Math.ceil(highlight.interval * 2.5);
-            break;
-        case 'forgot':
-            highlight.interval = 1;
-            break;
-        default: // dismiss
-            highlight.interval = Math.ceil(highlight.interval * 1.5);
-    }
+        switch (action) {
+            case 'star':
+                highlight.starred = true;
+                highlight.interval = Math.ceil(highlight.interval * 2.5);
+                break;
+            case 'forgot':
+                highlight.interval = 1;
+                break;
+            default: // dismiss
+                highlight.interval = Math.ceil(highlight.interval * 1.5);
+        }
 
-    highlight.interval = Math.min(highlight.interval, MAX_INTERVAL_DAYS);
+        highlight.interval = Math.min(highlight.interval, MAX_INTERVAL_DAYS);
 
-    // Remove from today's queue
-    vault.todayQueue = vault.todayQueue.filter(id => id !== highlightId);
+        // Remove from today's queue
+        vault.todayQueue = vault.todayQueue.filter(id => id !== highlightId);
 
-    // Update streak
-    vault.stats.totalReviews++;
-    updateStreak(vault.stats, today);
+        // Update streak
+        vault.stats.totalReviews++;
+        updateStreak(vault.stats, today);
 
-    await saveVault(vault);
-    return highlight;
+        await saveVault(vault);
+        return highlight;
+    });
 }
 
 /**
@@ -336,17 +345,21 @@ export async function getStarred() {
  * Update SRS settings (dailyCount, notificationsEnabled).
  */
 export async function updateSettings(newSettings) {
-    const vault = await loadVault();
-    vault.settings = { ...vault.settings, ...newSettings };
-    await saveVault(vault);
+    return enqueue(async () => {
+        const vault = await loadVault();
+        vault.settings = { ...vault.settings, ...newSettings };
+        await saveVault(vault);
+    });
 }
 
 /**
  * Clear the entire vault. Use for debugging or user-initiated reset.
  */
 export async function clearVault() {
-    await chrome.storage.local.remove(STORAGE_KEY);
-    console.log('[SRS] Vault cleared.');
+    return enqueue(async () => {
+        await chrome.storage.local.remove(STORAGE_KEY);
+        console.log('[SRS] Vault cleared.');
+    });
 }
 
 /**

@@ -3,7 +3,7 @@ console.log("Content script loaded");
 // Helper function to find location/page info for a highlight
 function extractLocation(highlightElement) {
   // Look for location in the annotation container (parent elements)
-  // Priority: annotationHighlightHeader > Scrubber bar > Position
+  // Priority: annotationHighlightHeader > Position
   const container = highlightElement.closest('.kp-notebook-row-separator') ||
                    highlightElement.closest('.a-row.a-spacing-base') ||
                    highlightElement.parentElement?.parentElement;
@@ -18,7 +18,7 @@ function extractLocation(highlightElement) {
       const headerText = headerElement.textContent.trim();
 
       // Extract page number from format "... | Página: 35" or "... | Page: 35"
-      const pageMatch = headerText.match(/\|\s*(página|page):\s*(\d+)/i);
+      const pageMatch = headerText.match(/\|\s*(página|page|seite|pagina|ページ|पृष्ठ)\s*[:：]?\s*(\d+)/i);
       if (pageMatch) {
         const pageWord = pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1);
         return `${pageWord} ${pageMatch[2]}`;
@@ -28,25 +28,7 @@ function extractLocation(highlightElement) {
     console.warn('Error extracting from annotationHighlightHeader');
   }
 
-  // PRIORITY 2: Try scrubber bar aria-label as fallback
-  // Format: aria-label="Page 97" or aria-label="Página 97"
-  try {
-    const scrubberBar = document.querySelector('#kr-scrubber-bar');
-    if (scrubberBar) {
-      const ariaLabel = scrubberBar.getAttribute('aria-label');
-      if (ariaLabel) {
-        const pageMatch = ariaLabel.match(/(página|page)\s*(\d+)/i);
-        if (pageMatch) {
-          const pageWord = pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1);
-          return `${pageWord} ${pageMatch[2]}`;
-        }
-      }
-    }
-  } catch {
-    console.warn('Error extracting from scrubber bar');
-  }
-
-  // PRIORITY 3: Try other page number selectors
+  // PRIORITY 2: Try other page number selectors
   try {
     const pageSelectors = [
       '.kp-notebook-page-number',
@@ -80,7 +62,7 @@ function extractLocation(highlightElement) {
     console.warn('Error extracting page number, falling back to position');
   }
 
-  // PRIORITY 4: Fall back to position from hidden input
+  // PRIORITY 3: Fall back to position from hidden input
   try {
     const locationInput = container.querySelector('#kp-annotation-location');
     if (locationInput && locationInput.value) {
@@ -91,7 +73,7 @@ function extractLocation(highlightElement) {
     console.warn('Error extracting position from hidden input');
   }
 
-  // PRIORITY 5: Fall back to other location patterns
+  // PRIORITY 4: Fall back to other location patterns
   try {
     const locationSelectors = [
       '.kp-notebook-location',
@@ -142,7 +124,7 @@ function extractChapter(highlightElement) {
   // PRIORITY 1: Look for .notebook-chapter--title (new Kindle UI)
   try {
     let current = highlightElement;
-    while (current && current !== document.body) {
+    while (current && current !== highlightElement.ownerDocument.body) {
       // Look for notebook-chapter div before this element
       let sibling = current.previousElementSibling;
       while (sibling) {
@@ -182,7 +164,7 @@ function extractChapter(highlightElement) {
     '.a-text-bold'
   ];
 
-  while (current && current !== document.body) {
+  while (current && current !== highlightElement.ownerDocument.body) {
     const container = current.closest('.kp-notebook-annotation-container') ||
                      current.closest('.a-spacing-base') ||
                      current.parentElement;
@@ -210,115 +192,13 @@ function extractChapter(highlightElement) {
   return '';
 }
 
-// Helper function to parse chapter and bookmark data from HTML string
-function parseChapterDataFromHTML(html) {
-  console.log('🔬 Parsing HTML for chapter and bookmark data...');
-  console.log('📊 HTML length:', html.length);
-
-  // Create a temporary DOM parser
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
-
-  const chapterMap = {}; // Maps highlight text to chapter name
-  const bookmarks = [];
-
-  // Extract chapters and their associated highlights
-  // New UI structure: .notebook-chapter with .notebook-chapter--title
-  const chapterElements = doc.querySelectorAll('.notebook-chapter');
-
-  console.log(`📚 Found ${chapterElements.length} chapter elements in fetched HTML`);
-
-  // Return empty results if no chapter structure is present
-  if (chapterElements.length === 0) {
-    console.warn('❌ No chapter structure detected in HTML');
-    return { chapterMap, bookmarks };
-  }
-
-  chapterElements.forEach(chapterEl => {
-    try {
-      // Get chapter title
-      const chapterTitleEl = chapterEl.querySelector('.notebook-chapter--title');
-      if (!chapterTitleEl) return;
-
-      const chapterName = chapterTitleEl.textContent.trim();
-
-      // Skip non-chapter headings
-      const excludedHeadings = [
-        'Livros com notas em sua biblioteca',
-        'Books with notes in your library',
-        'Libros con notas en tu biblioteca',
-        'Livres avec des notes dans votre bibliothèque',
-        'Bücher mit Notizen in deiner Bibliothek',
-        'あなたのライブラリのメモ付き書籍'
-      ];
-
-      if (excludedHeadings.includes(chapterName)) {
-        return;
-      }
-
-      // Find all highlights within this chapter
-      // Look for sibling elements after the chapter heading
-      let currentElement = chapterEl.nextElementSibling;
-      let highlightCount = 0;
-
-      while (currentElement && !currentElement.classList.contains('notebook-chapter')) {
-        // Check if this is a highlight item
-        if (currentElement.classList.contains('notebook-editable-item')) {
-          // Check if it's a bookmark
-          const titleElement = currentElement.querySelector('.grouped-annotation_title');
-          if (titleElement) {
-            const titleText = titleElement.textContent.trim();
-
-            // Check if it's a bookmark
-            if (titleText.match(/^(bookmarks|favoritos)/i)) {
-              const pageMatch = titleText.match(/(page|página)\s*(\d+)/i);
-              const location = pageMatch ?
-                `${pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1)} ${pageMatch[2]}` : '';
-              const textElement = currentElement.querySelector('.notebook-editable-item-black');
-              const text = textElement ? textElement.textContent.trim().substring(0, 100) : '';
-
-              bookmarks.push({
-                type: 'bookmark',
-                location,
-                chapter: chapterName,
-                text
-              });
-            }
-          } else {
-            // This is a regular highlight
-            const highlightTextEl = currentElement.querySelector('#highlight, .kp-notebook-highlight, .notebook-editable-item-black');
-            if (highlightTextEl) {
-              const highlightText = highlightTextEl.textContent.trim();
-              if (highlightText) {
-                chapterMap[highlightText] = chapterName;
-                highlightCount++;
-              }
-            }
-          }
-        }
-
-        currentElement = currentElement.nextElementSibling;
-      }
-
-      console.log(`  ✅ Mapped ${highlightCount} highlights to chapter`);
-    } catch {
-      console.warn('Error processing chapter element');
-    }
-  });
-
-  console.log(`✅ Parsing complete. Mapped ${Object.keys(chapterMap).length} highlights to chapters`);
-  console.log(`✅ Found ${bookmarks.length} bookmarks`);
-
-  return { chapterMap, bookmarks };
-}
-
 // Helper function to extract bookmarks
-function extractBookmarks() {
+function extractBookmarks(root = document) {
   const bookmarks = [];
 
   // Look for bookmark elements in new Kindle UI
   // Bookmarks have <p class="grouped-annotation_title">Bookmarks • Page 99</p>
-  const allItems = document.querySelectorAll('.notebook-editable-item');
+  const allItems = root.querySelectorAll('.notebook-editable-item');
 
   allItems.forEach(item => {
     try {
@@ -328,9 +208,9 @@ function extractBookmarks() {
         const titleText = titleElement.textContent.trim();
 
         // Check if it starts with "Bookmarks" or "Favoritos"
-        if (titleText.match(/^(bookmarks|favoritos)/i)) {
+        if (titleText.match(/^(bookmarks?|favoritos|marcadores|signets?|lesezeichen|segnalibri|ブックマーク|बुकमार्क)/i)) {
           // Extract page number from title: "Bookmarks • Page 99"
-          const pageMatch = titleText.match(/(page|página)\s*(\d+)/i);
+          const pageMatch = titleText.match(/(page|página|seite|pagina|ページ|पृष्ठ)\s*(\d+)/i);
           let location = '';
           if (pageMatch) {
             const pageWord = pageMatch[1].charAt(0).toUpperCase() + pageMatch[1].slice(1);
@@ -368,7 +248,7 @@ function extractBookmarks() {
 
     let bookmarkElements = [];
     bookmarkSelectors.some(selector => {
-      bookmarkElements = Array.from(document.querySelectorAll(selector));
+      bookmarkElements = Array.from(root.querySelectorAll(selector));
       return bookmarkElements.length > 0;
     });
 
@@ -398,9 +278,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const title = document.querySelector('h3.kp-notebook-metadata')?.textContent.trim() ||
                  document.querySelector('.kp-notebook-title')?.textContent.trim() ||
                  'Unknown Title';
-    const author = document.querySelector('p.a-spacing-none.a-spacing-top-micro.a-size-base.a-color-secondary.kp-notebook-selectable.kp-notebook-metadata')?.textContent.trim() ||
-                  document.querySelector('.kp-notebook-author')?.textContent.trim() ||
-                  'Unknown Author';
+    let author;
+    const authorEls = document.querySelectorAll('p.kp-notebook-metadata');
+    if (authorEls.length >= 2) {
+      author = authorEls[1].textContent.trim() || 'Unknown Author';
+    } else {
+      author = document.querySelector('p.a-spacing-none.a-spacing-top-micro.a-size-base.a-color-secondary.kp-notebook-selectable.kp-notebook-metadata')?.textContent.trim() ||
+               document.querySelector('.kp-notebook-author')?.textContent.trim() ||
+               'Unknown Author';
+    }
 
     // Extract Amazon store link for the current book (supporting all regions)
     // First, try to get ASIN from URL and construct proper regional link
@@ -517,7 +403,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.runtime.sendMessage({ action: 'sendToNotion', data }, (response) => {
       if (chrome.runtime.lastError) {
         console.error('❌ Error sending to background');
-        sendResponse({ status: 'Error: Failed to send data to background' });
+        sendResponse({ success: false, status: 'Error: Failed to send data to background' });
       } else {
         console.log('Received export response from background');
         sendResponse(response);

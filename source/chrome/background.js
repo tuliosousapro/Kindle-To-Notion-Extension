@@ -16,6 +16,18 @@ async function fetchWithTimeout(url, options = {}, timeout = 10000, readResponse
   }
 }
 
+async function fetchNotionWithTimeout(url, options = {}) {
+  return fetchWithTimeout(url, options, 10000, async response => {
+    const body = await response.text();
+    return {
+      ok: response.ok,
+      status: response.status,
+      text: async () => body,
+      json: async () => JSON.parse(body)
+    };
+  });
+}
+
 // ========================================
 // OAuth Configuration and Handlers
 // ========================================
@@ -34,7 +46,7 @@ async function loadCustomI18n() {
       } else {
         customMessages = null;
       }
-    } catch (e) {
+    } catch {
       customMessages = null;
     }
   } else {
@@ -78,8 +90,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // ========================================
-import { OAUTH_CONFIG, getOAuthRedirectUri, generateRandomState, buildAuthorizationUrl } from './oauth-config.js';
-import { initSRS, cacheHighlights, handleReviewAlarm, getDailyReview, markReviewed, getStats, getStarred, updateSettings, clearVault, SRS_ALARM } from './backend/srs.js';
+import { OAUTH_CONFIG, getOAuthRedirectUri, buildAuthorizationUrl } from './oauth-config.js';
+import { createQueue } from './backend/queue.js';
+import { initSRS, cacheHighlights, handleReviewAlarm, getDailyReview, markReviewed, getStats, getStarred, updateSettings, clearVault } from './backend/srs.js';
 
 // Load OAuth configuration from storage (allows overriding defaults)
 async function loadOAuthConfig() {
@@ -156,31 +169,44 @@ async function exchangeCodeForToken(code, state, savedState) {
 // Search for databases in Notion workspace
 async function searchNotionDatabases(token) {
   try {
-    const response = await fetchWithTimeout('https://api.notion.com/v1/search', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'Notion-Version': '2025-09-03'
-      },
-      body: JSON.stringify({
-        filter: {
-          value: 'data_source',
-          property: 'object'
+    const results = [];
+    let startCursor;
+    let searchData;
+    do {
+      const response = await fetchNotionWithTimeout('https://api.notion.com/v1/search', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Notion-Version': '2025-09-03'
         },
-        sort: {
-          direction: 'descending',
-          timestamp: 'last_edited_time'
-        }
-      })
-    });
+        body: JSON.stringify({
+          filter: {
+            value: 'data_source',
+            property: 'object'
+          },
+          sort: {
+            direction: 'descending',
+            timestamp: 'last_edited_time'
+          },
+          ...(startCursor ? { start_cursor: startCursor } : {})
+        })
+      });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Failed to search databases: ${errorText}`);
-    }
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Failed to search databases: ${errorText}`);
+      }
 
-    return await response.json();
+      searchData = await response.json();
+      results.push(...(searchData.results || []));
+      if (searchData.has_more && !searchData.next_cursor) {
+        throw new Error('Database search returned more results without a cursor');
+      }
+      startCursor = searchData.has_more ? searchData.next_cursor : undefined;
+    } while (startCursor);
+
+    return { ...searchData, results };
   } catch (error) {
     console.error('Database search error:', error);
     throw error;
@@ -292,7 +318,7 @@ function createHighlightBlock(highlight) {
 
 // Helper function to create bookmark block
 function createBookmarkBlock(bookmark) {
-  const { location, chapter } = bookmark;
+  const { location } = bookmark;
 
   let content = 'Bookmark';
   if (location) {
@@ -331,10 +357,25 @@ function createChapterHeading(chapterName) {
 }
 
 // Helper function to generate all blocks with chapter grouping
+function blockBatches(blocks) {
+  const batches = [];
+  for (let start = 0; start < blocks.length;) {
+    let end = Math.min(start + 100, blocks.length);
+    // Keep a quote and its note in the same Notion write so retries see both.
+    if (blocks[end - 1].type === 'quote' && blocks[end]?.type === 'callout' && blocks[end].callout.icon?.emoji !== '📌') end--;
+    batches.push(blocks.slice(start, end));
+    start = end;
+  }
+  return batches;
+}
+
 function generateBlocksWithChapterGrouping(highlights, bookmarks = []) {
   const allBlocks = [];
   const { groups, noChapter } = groupHighlightsByChapter(highlights);
 
+  for (const bookmark of bookmarks) {
+    if (bookmark.chapter && !groups.has(bookmark.chapter)) groups.set(bookmark.chapter, []);
+  }
   // Add highlights grouped by chapter
   groups.forEach((chapterHighlights, chapterName) => {
     // Add chapter heading
@@ -352,7 +393,7 @@ function generateBlocksWithChapterGrouping(highlights, bookmarks = []) {
   });
 
   // Add highlights without chapter
-  if (noChapter.length > 0) {
+  if (noChapter.length > 0 || bookmarks.some(bookmark => !bookmark.chapter)) {
     if (groups.size > 0) {
       // Add separator heading for ungrouped highlights
       allBlocks.push(createChapterHeading(getBgMessage('bgOtherHighlights')));
@@ -571,8 +612,38 @@ function isTrustedUiSender(sender) {
   }
 }
 
+const queueExport = createQueue();
+const queueEngagement = createQueue();
+async function engagement(operation) {
+  return queueEngagement(async () => {
+    const { engagementSRS } = await chrome.storage.local.get(['engagementSRS']);
+    if (!engagementSRS && !['seed', 'dismiss'].includes(operation)) return null;
+    const day = 86_400_000;
+    const state = engagementSRS || { interval: 3, nextPromptAt: Date.now() + 3 * day, promptCount: 0, dismissed: false };
+    const due = !state.dismissed && Date.now() >= state.nextPromptAt;
+    const type = due ? (state.promptCount % 2 === 0 ? 'rate' : 'share') : null;
+    switch (operation) {
+      case 'check': return type;
+      case 'claim':
+        if (!due) return null;
+        state.promptCount++;
+        state.interval = Math.min(Math.ceil(state.interval * 1.5), 30);
+        state.nextPromptAt = Date.now() + state.interval * day;
+        break;
+      case 'seed':
+        if (engagementSRS) return null;
+        break;
+      case 'dismiss': state.dismissed = true; break;
+      case 'snooze': state.nextPromptAt = Date.now() + 3 * day; break;
+      default: return null;
+    }
+    await chrome.storage.local.set({ engagementSRS: state });
+    return operation === 'claim' ? type : null;
+  });
+}
+
 const UI_ACTIONS = new Set([
-  'startOAuth', 'fetchDatabases', 'srs_getDailyReview', 'srs_markReviewed',
+  'engagement', 'startOAuth', 'fetchDatabases', 'srs_getDailyReview', 'srs_markReviewed',
   'srs_getStats', 'srs_getStarred', 'srs_updateSettings', 'srs_clearVault'
 ]);
 const EXPORT_ACTIONS = new Set(['sendToNotion', 'fetchChapterData']);
@@ -587,6 +658,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!authorized) {
     sendResponse({ success: false, error: 'Unauthorized request' });
     return false;
+  }
+
+  if (message.action === 'engagement') {
+    engagement(message.operation).then(sendResponse).catch(() => sendResponse(null));
+    return true;
   }
 
   // Handle OAuth initiation
@@ -752,27 +828,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === 'sendToNotion') {
-    (async () => {
+    queueExport(async () => {
       try {
         const { token, databaseId, titleProperty, authorProperty } = await chrome.storage.local.get(['token', 'databaseId', 'titleProperty', 'authorProperty']);
         if (!token || !databaseId) {
-          sendResponse({ status: getBgMessage('bgErrorMissingTokenOrDb') });
+          sendResponse({ success: false, status: getBgMessage('bgErrorMissingTokenOrDb') });
           return;
         }
         if (!titleProperty || !authorProperty) {
           console.error('Missing title or author property names');
-          sendResponse({ status: getBgMessage('bgErrorMissingProperties') });
+          sendResponse({ success: false, status: getBgMessage('bgErrorMissingProperties') });
           return;
         }
 
         let { title, author, amazonLink, highlights, bookmarks } = message.data;
 
-        if (!highlights || highlights.length === 0) {
+        if (!Array.isArray(highlights) || (!highlights.length && !bookmarks?.length)) {
           console.warn('No highlights data received');
-          sendResponse({ status: getBgMessage('bgErrorNoHighlightsData') });
+          sendResponse({ success: false, status: getBgMessage('bgErrorNoHighlightsData') });
           return;
         }
 
+        const bookUrl = getCoverFetchUrl(amazonLink);
         // Fetch high-res cover if amazonLink is provided
         let coverUrl = '';
         if (amazonLink) {
@@ -786,7 +863,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         let searchResponse;
         try {
           // Notion API 2025-09-03: Use /v1/data_sources for querying
-          searchResponse = await fetchWithTimeout('https://api.notion.com/v1/data_sources/' + databaseId + '/query', {
+          searchResponse = await fetchNotionWithTimeout('https://api.notion.com/v1/data_sources/' + databaseId + '/query', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${token}`,
@@ -794,6 +871,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               'Notion-Version': '2025-09-03'
             },
             body: JSON.stringify({
+              page_size: 2,
               filter: {
                 property: titleProperty,
                 title: { equals: title }
@@ -803,14 +881,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (!searchResponse.ok) throw new Error('Search failed: ' + await searchResponse.text());
         } catch (fetchError) {
           console.error('Search fetch failed');
-          sendResponse({ status: 'Error: Failed to search existing pages - ' + fetchError.message });
+          sendResponse({ success: false, status: 'Error: Failed to search existing pages - ' + fetchError.message });
           return;
         }
         const searchData = await searchResponse.json();
         console.log('Search results length:', searchData.results.length);
 
+        if (searchData.results.length > 1 || searchData.has_more) {
+          sendResponse({ success: false, code: 'ambiguousTitle', status: getBgMessage('bgErrorAmbiguousTitle') });
+          return;
+        }
+
         if (searchData.results.length > 0) {
           const existingPage = searchData.results[0];
+          const titleParts = existingPage.properties?.[titleProperty]?.title || [];
+          const savedUrl = titleParts.map(part => getCoverFetchUrl(part.text?.link?.url)).find(Boolean);
+          const savedAuthor = existingPage.properties?.[authorProperty]?.rich_text?.map(part => part.plain_text ?? part.text?.content).join('').trim();
+          const matches = savedUrl && bookUrl
+            ? savedUrl.split('/').pop() === bookUrl.split('/').pop()
+            : savedAuthor && author?.trim() && !/^unknown author$/i.test(author.trim()) &&
+              savedAuthor.toLowerCase() === author.trim().toLowerCase() && !savedUrl;
+          if (!matches) {
+            sendResponse({ success: false, status: getBgMessage('bgBookIdentityUncertain') });
+            return;
+          }
           const pageId = existingPage.id;
           chrome.runtime.sendMessage({ action: 'progress', status: getBgMessage('bgProgressFetchingHighlights') });
           let allBlocks = [];
@@ -819,7 +913,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           do {
             let blocksResponse;
             try {
-              blocksResponse = await fetchWithTimeout('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + startCursor : ''), {
+              blocksResponse = await fetchNotionWithTimeout('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + startCursor : ''), {
                 headers: {
                   'Authorization': `Bearer ${token}`,
                   'Notion-Version': '2025-09-03'
@@ -828,26 +922,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               if (!blocksResponse.ok) throw new Error('Blocks fetch failed: ' + await blocksResponse.text());
             } catch (fetchError) {
               console.error('Blocks fetch failed');
-              sendResponse({ status: 'Error: Failed to fetch existing blocks - ' + fetchError.message });
+              sendResponse({ success: false, status: 'Error: Failed to fetch existing blocks - ' + fetchError.message });
               return;
             }
             const blocksData = await blocksResponse.json();
             if (!blocksData.results) {
               console.warn('No results in blocks data, stopping pagination');
-              break;
+              throw new Error('Incomplete Notion block response');
             }
             allBlocks = allBlocks.concat(blocksData.results);
             startCursor = blocksData.next_cursor;
           } while (startCursor);
 
           const existingHighlights = [];
+          const bookmarkKeys = new Set();
+          let currentChapter = '';
           let countBlockId = null;
+          let countText = '';
 
           for (let i = 0; i < allBlocks.length; i++) {
             // Check if this is the count block (paragraph with highlight/note count)
             if (allBlocks[i]?.type === 'paragraph' &&
-              allBlocks[i].paragraph?.rich_text?.[0]?.text?.content?.match(/\d+\s*Destaque/)) {
+              allBlocks[i].paragraph?.rich_text?.[0]?.text?.content?.match(/^\d+\s*(?:Highlight|Destaque|Subrayado|Surlignage|Evidenziazione|Markierung|件のハイライト)/i)) {
               countBlockId = allBlocks[i].id;
+              countText = allBlocks[i].paragraph.rich_text[0].text.content;
               console.log('Found count block at index:', i);
               continue;
             }
@@ -873,10 +971,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               existingHighlights.push({ text: text.trim(), note: note || '' });
               i += note ? 1 : 0;
             } else if (allBlocks[i]?.type === 'heading_2') {
-              // Skip chapter headings
+              currentChapter = allBlocks[i].heading_2.rich_text.map(part => part.text?.content || '').join('');
+              if (currentChapter === getBgMessage('bgOtherHighlights')) currentChapter = '';
               console.log('Skipping chapter heading at index:', i);
             } else if (allBlocks[i]?.type === 'callout' && allBlocks[i].callout?.icon?.emoji === '📌') {
-              // Skip bookmark blocks
+              bookmarkKeys.add(JSON.stringify([currentChapter, allBlocks[i].callout.rich_text[0]?.text?.content]));
               console.log('Skipping bookmark at index:', i);
             } else {
               console.log('Skipping non-quote block or malformed data at index:', i);
@@ -885,60 +984,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           console.log('Total existing highlights count:', existingHighlights.length);
 
           const newHighlights = highlights.filter(h => !existingHighlights.some(eh => eh.text === h.text.trim() && eh.note === (h.note?.trim() || '')));
-          if (newHighlights.length === 0) {
-            console.log('No new highlights to add');
-            sendResponse({ status: getBgMessage('bgInfoNoNewHighlights') });
-            return;
-          }
-
+          const newBookmarks = (bookmarks || []).filter(bookmark => !bookmarkKeys.has(JSON.stringify([
+            bookmark.chapter || '', createBookmarkBlock(bookmark).callout.rich_text[0].text.content
+          ])));
           chrome.runtime.sendMessage({ action: 'progress', status: getBgMessage('bgProgressAppendingHighlights', [newHighlights.length.toString()]) });
 
-          // Update count block if it exists
-          if (countBlockId) {
-            const totalHighlights = existingHighlights.length + newHighlights.length;
-            const totalNotes = highlights.filter(h => h.note).length;
-            console.log('Updating count block with', totalHighlights, 'highlights and', totalNotes, 'notes');
-
-            try {
-              const updateResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${countBlockId}`, {
-                method: 'PATCH',
-                headers: {
-                  'Authorization': `Bearer ${token}`,
-                  'Content-Type': 'application/json',
-                  'Notion-Version': '2025-09-03'
-                },
-                body: JSON.stringify({
-                  paragraph: {
-                    rich_text: [
-                      {
-                        text: { content: getBgMessage('bgCountBlock', [totalHighlights.toString(), totalNotes.toString()]) },
-                        annotations: { bold: true }
-                      }
-                    ]
-                  }
-                })
-              });
-              if (!updateResponse.ok) {
-                console.warn('Failed to update count block:', updateResponse.status);
-              } else {
-                console.log('Count block updated successfully');
-              }
-            } catch {
-              console.warn('Error updating count block');
-              // Don't fail the whole operation if count update fails
-            }
-          }
-
           // Use chapter grouping for new highlights
-          const newBlocksToAppend = generateBlocksWithChapterGrouping(newHighlights, bookmarks || []);
+          const newBlocksToAppend = generateBlocksWithChapterGrouping(newHighlights, newBookmarks);
           console.log(`Generated ${newBlocksToAppend.length} blocks for ${newHighlights.length} highlights`);
 
-          for (let i = 0; i < newBlocksToAppend.length; i += 100) {
-            const batch = newBlocksToAppend.slice(i, i + 100);
-            console.log(`Appending batch ${Math.floor(i / 100) + 1} of ${Math.ceil(newBlocksToAppend.length / 100)} with ${batch.length} blocks`);
+          for (const batch of blockBatches(newBlocksToAppend)) {
             let appendResponse;
             try {
-              appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
+              appendResponse = await fetchNotionWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
                 method: 'PATCH',
                 headers: {
                   'Authorization': `Bearer ${token}`,
@@ -950,12 +1008,55 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
             } catch (appendError) {
               console.error('Append failed');
-              sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
+              sendResponse({ success: false, status: 'Error: Failed to append blocks - ' + appendError.message });
               return;
             }
           }
+          // Update count block if it exists
+          if (countBlockId) {
+            const totalHighlights = existingHighlights.length + newHighlights.length;
+            const totalNotes = existingHighlights.filter(h => h.note).length + newHighlights.filter(h => h.note?.trim()).length;
+            const expectedCount = getBgMessage('bgCountBlock', [String(totalHighlights), String(totalNotes)]);
+            if (countText !== expectedCount) {
+              try {
+                const updateResponse = await fetchNotionWithTimeout(`https://api.notion.com/v1/blocks/${countBlockId}`, {
+                  method: 'PATCH',
+                  headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                    'Notion-Version': '2025-09-03'
+                  },
+                  body: JSON.stringify({
+                    paragraph: {
+                      rich_text: [
+                        {
+                          text: { content: expectedCount },
+                          annotations: { bold: true }
+                        }
+                      ]
+                    }
+                  })
+                });
+                if (!updateResponse.ok) {
+                  console.warn('Failed to update count block:', updateResponse.status);
+                } else {
+                  console.log('Count block updated successfully');
+                }
+              } catch {
+                console.warn('Error updating count block');
+                // Don't fail the whole operation if count update fails
+              }
+            }
+          }
+
           console.log('All append batches completed successfully');
-          sendResponse({ status: getBgMessage('bgStatusUpdatedBook', [newHighlights.length.toString(), newHighlights.filter(h => h.note).length.toString()]) });
+          await cacheHighlights({ title, author, highlights, notionPageId: pageId })
+            .catch(() => console.warn('[SRS] Failed to cache highlights'));
+          if (!newHighlights.length && !newBookmarks.length) {
+            sendResponse({ success: true, status: getBgMessage('bgInfoNoNewHighlights') });
+            return;
+          }
+          sendResponse({ success: true, status: getBgMessage('bgStatusUpdatedBook', [newHighlights.length.toString(), newHighlights.filter(h => h.note).length.toString()]) });
           return;
         }
 
@@ -965,8 +1066,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const allChildren = generateBlocksWithChapterGrouping(highlights, bookmarks || []);
         console.log(`Generated ${allChildren.length} blocks for ${highlights.length} highlights`);
 
-        // Count block with language-neutral format
-        // If matching this block in the future, use regex: /\d+\s*(?:Highlight|Destaque|Subrayado|Surlignage|Evidenziazione|ハイライト)/i
+        // Count block uses the user's locale; recognize all supported labels on updates.
         const countBlock = {
           type: 'paragraph',
           paragraph: {
@@ -979,18 +1079,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           }
         };
 
-        const batches = [];
-        const firstBatch = [countBlock, ...allChildren.slice(0, 99)];
-        batches.push(firstBatch);
-        for (let i = 99; i < allChildren.length; i += 100) {
-          batches.push(allChildren.slice(i, i + 100));
-        }
+        const batches = blockBatches([countBlock, ...allChildren]);
+        const firstBatch = batches[0];
 
         const createPayload = {
           // Notion API 2025-09-03: Use data_source_id for parent
           parent: { type: 'data_source_id', data_source_id: databaseId },
           properties: {
-            [titleProperty]: { title: [{ text: { content: title } }] },
+            [titleProperty]: { title: [{ text: { content: title, ...(bookUrl && { link: { url: bookUrl } }) } }] },
             [authorProperty]: { rich_text: [{ text: { content: author } }] }
           },
           cover: coverUrl ? { type: 'external', external: { url: coverUrl } } : null,
@@ -999,7 +1095,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         let createResponse;
         try {
-          createResponse = await fetchWithTimeout('https://api.notion.com/v1/pages', {
+          createResponse = await fetchNotionWithTimeout('https://api.notion.com/v1/pages', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${token}`,
@@ -1011,7 +1107,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (!createResponse.ok) throw new Error('Create failed: ' + await createResponse.text());
         } catch (createError) {
           console.error('Create failed');
-          sendResponse({ status: 'Error: Failed to create page - ' + createError.message });
+          sendResponse({ success: false, status: 'Error: Failed to create page - ' + createError.message });
           return;
         }
         const createData = await createResponse.json();
@@ -1025,7 +1121,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           console.log(`Appending batch ${i + 1} of ${batches.length}`);
           let appendResponse;
           try {
-            appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
+            appendResponse = await fetchNotionWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
               method: 'PATCH',
               headers: {
                 'Authorization': `Bearer ${token}`,
@@ -1037,12 +1133,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
           } catch (appendError) {
             console.error('Append failed');
-            sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
+            sendResponse({ success: false, status: 'Error: Failed to append blocks - ' + appendError.message });
             return;
           }
         }
         console.log('All appends completed successfully');
-        sendResponse({ status: getBgMessage('bgStatusExportSuccess', [highlights.length.toString(), highlights.filter(h => h.note).length.toString()]) });
+        sendResponse({ success: true, status: getBgMessage('bgStatusExportSuccess', [highlights.length.toString(), highlights.filter(h => h.note).length.toString()]) });
 
         // Cache highlights in SRS vault for daily review
         cacheHighlights({ title, author, highlights, notionPageId: pageId || createData?.id })
@@ -1050,9 +1146,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       } catch (error) {
         console.error('Export failed');
-        sendResponse({ status: 'Error: ' + error.message });
+        sendResponse({ success: false, status: 'Error: ' + error.message });
       }
-    })();
+    });
     return true;
   }
 
@@ -1101,14 +1197,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   // Engagement SRS alarm
   if (alarm.name === ENGAGEMENT_ALARM) {
     try {
-      const state = await new Promise(resolve => {
-        chrome.storage.local.get(['engagementSRS'], (r) => resolve(r.engagementSRS));
-      });
-      if (!state || state.dismissed) return;
-      if (Date.now() < state.nextPromptAt) return;
-
+      const type = await engagement('claim');
+      if (!type) return;
       await loadCustomI18n();
-      const type = state.promptCount % 2 === 0 ? 'rate' : 'share';
       const notifId = `k2n-engagement-${type}`;
 
       if (type === 'rate') {
@@ -1129,15 +1220,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         });
       }
 
-      // Advance the SRS interval
-      state.promptCount++;
-      state.interval = Math.min(
-        Math.ceil(state.interval * 1.5),
-        30
-      );
-      state.nextPromptAt = Date.now() + (state.interval * 86_400_000);
-      await chrome.storage.local.set({ engagementSRS: state });
-      console.log(`[Engagement] Push sent (${type}). Next in ${state.interval} days.`);
     } catch (e) {
       console.error('[Engagement] Alarm handler error:', e);
     }

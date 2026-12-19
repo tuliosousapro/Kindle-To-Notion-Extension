@@ -290,7 +290,7 @@ export const WelcomePage = ({ onBack }: WelcomePageProps) => {
                   <div>
                     <h3 className="text-3xl font-display font-bold text-jet-black mb-4">The Easy Way: OAuth</h3>
                     <p className="text-carbon-gray text-lg leading-relaxed mb-8">Connect your Notion account in seconds. No tokens, no database IDs. Just click and connect.</p>
-                    <button className="bg-kindle-orange text-white px-10 py-5 rounded-2xl font-bold text-lg hover:bg-kindle-orange/90 transition-all shadow-xl shadow-kindle-orange/20 flex items-center gap-3 mx-auto md:mx-0">
+                    <button className="bg-kindle-orange text-jet-black px-10 py-5 rounded-2xl font-bold text-lg hover:bg-kindle-orange/90 transition-all shadow-xl shadow-kindle-orange/20 flex items-center gap-3 mx-auto md:mx-0">
                       Connect with Notion <ArrowRight className="w-5 h-5" />
                     </button>
                   </div>

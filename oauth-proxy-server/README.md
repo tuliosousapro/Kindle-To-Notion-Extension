@@ -10,7 +10,7 @@ Browser extensions are public code that anyone can inspect. If we included the N
 
 ### 1. Prerequisites
 
-- Node.js 14 or higher
+- Node.js 18 or higher
 - A Notion integration (create at <https://www.notion.so/my-integrations>)
 - A hosting service (Vercel, Heroku, AWS, etc.) or your own server
 

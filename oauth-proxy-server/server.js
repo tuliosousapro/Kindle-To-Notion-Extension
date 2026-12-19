@@ -49,9 +49,10 @@ const NOTION_CLIENT_SECRET = process.env.NOTION_CLIENT_SECRET;
 const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS?.split(',') || [];
 
 // Validate environment variables
-if (!NOTION_CLIENT_ID || !NOTION_CLIENT_SECRET) {
-  console.error('❌ ERROR: NOTION_CLIENT_ID and NOTION_CLIENT_SECRET must be set in environment variables');
-  process.exit(1);
+function validateConfiguration() {
+  if (!NOTION_CLIENT_ID || !NOTION_CLIENT_SECRET) {
+    throw new Error('NOTION_CLIENT_ID and NOTION_CLIENT_SECRET must be set in environment variables');
+  }
 }
 
 // Set cache headers before CORS and body parsing so OAuth errors receive them too.
@@ -208,8 +209,9 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server
-const server = app.listen(PORT, () => {
+function startServer() {
+  validateConfiguration();
+  const server = app.listen(PORT, () => {
   console.log('🚀 Notion OAuth Proxy Server started');
   console.log(`   Port: ${server.address().port}`);
   console.log(`   Client ID: ${NOTION_CLIENT_ID}`);
@@ -218,4 +220,16 @@ const server = app.listen(PORT, () => {
   console.log(`   GET  /health         - Health check`);
   console.log(`   POST /oauth/token    - Token exchange`);
   console.log(`   GET  /oauth/callback - Retired callback (410)`);
-});
+  });
+  return server;
+}
+
+module.exports = app;
+module.exports.startServer = startServer;
+
+if (require.main === module) {
+  try { startServer(); } catch (error) {
+    console.error(`❌ ERROR: ${error.message}`);
+    process.exitCode = 1;
+  }
+}

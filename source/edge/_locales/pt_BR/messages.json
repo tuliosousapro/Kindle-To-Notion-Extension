@@ -1,4 +1,22 @@
 {
+  "statusNotebookOpen": {
+    "message": "Caderno Kindle aberto"
+  },
+  "statusNotebookClosed": {
+    "message": "Caderno Kindle fechado"
+  },
+  "statusNotionConfigured": {
+    "message": "Notion configurado"
+  },
+  "statusNotionSetup": {
+    "message": "Configure o Notion"
+  },
+  "batchScanEmpty": {
+    "message": "Nenhum livro encontrado para exportar."
+  },
+  "batchScanFailed": {
+    "message": "Não foi possível ler a biblioteca do Kindle. Recarregue a página de destaques e tente novamente."
+  },
   "extensionName": {
     "message": "Kindle to Notion - Exporte Destaques em 1 Clique Grátis"
   },
@@ -287,8 +305,8 @@
   "onboardingTip": {
     "message": "Você pode alterar essas configurações depois na aba Configurações"
   },
-  "onboardingTestConnection": {
-    "message": "Testar Conexão"
+  "onboardingSaveFailed": {
+    "message": "Não foi possível salvar as configurações. Tente novamente."
   },
   "onboardingPlaceholderToken": {
     "message": "Insira seu token da API do Notion"
@@ -411,6 +429,12 @@
   },
   "bgProgressFetchingHighlights": {
     "message": "Buscando destaques existentes..."
+  },
+  "bgBookIdentityUncertain": {
+    "message": "Não foi possível identificar o livro. Confira o título, o autor e a edição no Notion."
+  },
+  "bgErrorAmbiguousTitle": {
+    "message": "Várias páginas do Notion têm este título. Renomeie as outras páginas e tente novamente."
   },
   "bgInfoNoNewHighlights": {
     "message": "Info: Nenhum destaque novo para adicionar"

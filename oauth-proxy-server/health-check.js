@@ -53,7 +53,7 @@ test('OAuth proxy endpoints', { timeout: 10_000 }, async (t) => {
         bot_id: payload.redirect_uri,
       });
     };
-    require('./server.js');
+    require('./server.js').startServer();
   }
   const proxy = spawn(process.execPath, ['--eval', '(' + startTestProxy.toString() + ')()'], {
     cwd: __dirname,

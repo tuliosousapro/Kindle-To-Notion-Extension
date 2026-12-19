@@ -1,4 +1,22 @@
 {
+  "statusNotebookOpen": {
+    "message": "Kindle notebook open"
+  },
+  "statusNotebookClosed": {
+    "message": "Kindle notebook closed"
+  },
+  "statusNotionConfigured": {
+    "message": "Notion configured"
+  },
+  "statusNotionSetup": {
+    "message": "Notion setup needed"
+  },
+  "batchScanEmpty": {
+    "message": "No books found to export."
+  },
+  "batchScanFailed": {
+    "message": "Couldn’t scan your Kindle library. Reload the notebook and try again."
+  },
   "extensionName": {
     "message": "Kindle to Notion - Export Highlights in 1 Click Free"
   },
@@ -287,8 +305,8 @@
   "onboardingTip": {
     "message": "You can change these settings later in the Settings tab"
   },
-  "onboardingTestConnection": {
-    "message": "Test Connection"
+  "onboardingSaveFailed": {
+    "message": "Couldn’t save settings. Try again."
   },
   "onboardingPlaceholderToken": {
     "message": "Enter your Notion API token"
@@ -411,6 +429,12 @@
   },
   "bgProgressFetchingHighlights": {
     "message": "Fetching existing highlights..."
+  },
+  "bgBookIdentityUncertain": {
+    "message": "Cannot confirm this is the same book. Check the title, author and edition in Notion."
+  },
+  "bgErrorAmbiguousTitle": {
+    "message": "Multiple Notion pages have this title. Give the other pages distinct titles, then retry."
   },
   "bgInfoNoNewHighlights": {
     "message": "Info: No new highlights to add"

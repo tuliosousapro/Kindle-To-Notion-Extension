@@ -1,0 +1,107 @@
+name: Deploy Chrome extension
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the uploaded item to the Chrome Web Store
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chrome-web-store-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
+      CLIENT_ID: ${{ secrets.CHROME_WEB_STORE_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.CHROME_WEB_STORE_CLIENT_SECRET }}
+      REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
+      PUBLISH: ${{ github.event_name == 'push' || inputs.publish == true }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate extension version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./source/chrome/manifest.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "Chrome manifest version is not valid semver: $version" >&2
+            exit 1
+          }
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match Chrome manifest version $version" >&2
+            exit 1
+          fi
+          echo "Deploying Chrome extension version $version"
+
+      - name: Validate Web Store credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in EXTENSION_ID CLIENT_ID CLIENT_SECRET REFRESH_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required repository secret for $name" >&2
+              exit 1
+            fi
+          done
+
+      - name: Package Chrome extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          (cd source/chrome && zip -qr "../../dist/chrome-extension.zip" . -x '*.DS_Store')
+          unzip -tq dist/chrome-extension.zip
+
+      - name: Get Google access token
+        id: token
+        shell: bash
+        run: |
+          set -euo pipefail
+          response=$(curl --fail-with-body --silent --show-error \
+            -X POST https://oauth2.googleapis.com/token \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            --data-urlencode "client_id=$CLIENT_ID" \
+            --data-urlencode "client_secret=$CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$REFRESH_TOKEN" \
+            --data-urlencode 'grant_type=refresh_token')
+          access_token=$(jq -r '.access_token // empty' <<<"$response")
+          [[ -n "$access_token" ]] || { echo 'Google did not return an access token' >&2; exit 1; }
+          echo "access_token=$access_token" >> "$GITHUB_OUTPUT"
+
+      - name: Upload extension
+        shell: bash
+        env:
+          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            -X POST "https://chromewebstore.googleapis.com/upload/v2/items/$EXTENSION_ID:upload" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/zip' \
+            --data-binary @dist/chrome-extension.zip
+
+      - name: Publish extension
+        if: env.PUBLISH == 'true'
+        shell: bash
+        env:
+          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            -X POST "https://chromewebstore.googleapis.com/v2/items/$EXTENSION_ID:publish" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d '{}'
