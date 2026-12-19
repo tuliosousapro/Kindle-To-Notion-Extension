@@ -20,6 +20,12 @@
 
 ## Resolved Issues
 
+### 2026-12-12 — Chrome Web Store deployment workflow
+
+Added `.github/workflows/deploy-chrome-web-store.yml` and `docs/CHROME_WEB_STORE_DEPLOYMENT.md`. Semver tag pushes package `source/chrome`, require a tag matching the Chrome manifest version, exchange the configured Google refresh token for an access token, upload the ZIP, and publish it. Manual runs can upload without publishing. The workflow requires four documented repository secrets and never prints their values.
+
+Validation: workflow YAML parsed successfully, root lint passed, all 73 Jest tests passed, and `git diff --check` passed. A live Web Store upload was not attempted because publisher credentials and the extension ID are repository secrets.
+
 ### 2026-12-07 — Chrome extension interface refactor
 
 Replaced the Chrome popup and five-step onboarding styles. The popup groups notebook destinations beneath the export action, places connection status after the active panel and presents review excerpts in a reading layout. Onboarding uses a numbered progress track and moves keyboard focus to the new step heading. Changes are in the Chrome popup and onboarding HTML, CSS and presentation JavaScript.
@@ -314,3 +320,11 @@ Published the owner-approved allowlist as deployment `dpl_8K5Dt2Svqa9mpHM2cRfpKR
 ### 2026-12-05 — Started deeper OAuth binding investigation
 
 Reviewed the actual client/server flow and official provider documentation; three synthetic-provider diagnostic cases reproduce exchanges without a server login transaction, including unrelated extension Origins. Diagnostic suite: 57/57 passed. Provider-enforced PKCE capability is unconfirmed in reviewed Notion docs; no unverified PKCE implementation or new architecture was introduced. The ignored report records threat prerequisites, ineffective shortcuts, test requirements, compatibility risks and a per-attempt state observation. Callback retirement and client binding are distinct tasks. The owner explicitly requested continuing to the next investigation in this execution.
+
+### 2026-12-05 — Vercel deployment automation prepared
+
+- Refactored `oauth-proxy-server/server.js` to export the Express app for Vercel while retaining the local start command and configuration validation. Updated the health-check harness to call the explicit server starter.
+- Added `oauth-proxy-server/vercel.json`, `.github/workflows/deploy-vercel.yml`, and `docs/VERCEL_DEPLOYMENT.md`. The workflow runs on proxy changes pushed to `main`, runs proxy tests, then builds and deploys production through the Vercel CLI.
+- Notion credentials are intentionally excluded from source and GitHub. Production variables must be entered in Vercel; only Vercel project identifiers and deployment token are GitHub Actions secrets.
+- Validation: proxy tests passed 55/55; root Jest tests passed 73/73; Vercel JSON parsed successfully; `git diff --check` passed. No live Vercel deployment was performed because no project credentials were supplied.
+- **Status: automation prepared, awaiting Vercel project secrets and user-controlled production configuration.**
