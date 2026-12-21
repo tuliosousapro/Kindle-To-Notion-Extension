@@ -24,11 +24,11 @@
   "homepage": "https://github.com/tuliosousapro/Kindle-To-Notion-Extension#readme",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "jest": "^30.5.1",
     "jest-environment-jsdom": "^30.5.2",
-    "jsdom": "^31.2.0"
+    "jsdom": "^31.3.0"
   },
   "overrides": {
     "glob": "15.0.0",
