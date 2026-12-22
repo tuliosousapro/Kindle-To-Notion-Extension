@@ -79,29 +79,26 @@ jobs:
             --data-urlencode 'grant_type=refresh_token')
           access_token=$(jq -r '.access_token // empty' <<<"$response")
           [[ -n "$access_token" ]] || { echo 'Google did not return an access token' >&2; exit 1; }
+          echo "::add-mask::$access_token"
           echo "access_token=$access_token" >> "$GITHUB_OUTPUT"
 
       - name: Upload extension
         shell: bash
-        env:
-          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
         run: |
           set -euo pipefail
           curl --fail-with-body --silent --show-error \
-            -X POST "https://chromewebstore.googleapis.com/upload/v2/items/$EXTENSION_ID:upload" \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -X PUT "https://www.googleapis.com/upload/chromewebstore/v1.1/items/$EXTENSION_ID" \
+            -H "Authorization: Bearer ${{ steps.token.outputs.access_token }}" \
             -H 'Content-Type: application/zip' \
             --data-binary @dist/chrome-extension.zip
 
       - name: Publish extension
         if: env.PUBLISH == 'true'
         shell: bash
-        env:
-          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
         run: |
           set -euo pipefail
           curl --fail-with-body --silent --show-error \
-            -X POST "https://chromewebstore.googleapis.com/v2/items/$EXTENSION_ID:publish" \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -X POST "https://www.googleapis.com/chromewebstore/v1.1/items/$EXTENSION_ID/publish" \
+            -H "Authorization: Bearer ${{ steps.token.outputs.access_token }}" \
             -H 'Content-Type: application/json' \
             -d '{}'
