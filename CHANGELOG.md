@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.1] - 2026-12-22
+
+### Security
+
+- Hardened DOM text rendering paths to prevent text from being reinterpreted as HTML.
+- Strengthened OAuth proxy and extension request validation, including safer redirect handling.
+
+### Changed
+
+- Updated development and documentation dependencies, including Vite, jsdom, semver, minimatch and GitHub Actions artifacts.
+- Improved extension localization and browser consistency across Chrome, Edge and Firefox.
+
+### Fixed
+
+- Corrected background export, content-script and spaced-repetition behavior across supported browsers.
+- Removed obsolete UI behavior and tightened test coverage for export privacy and internationalization.
+
+## [1.10.0] - 2026-12-07
+
+### Added
+
+- Batch export includes bookmarks, including books with bookmarks alone.
+
+### Fixed
+
+- Batch export preserves passages, colors and adjacent notes when a notebook mixes supported annotation layouts. Its success count now follows confirmed export results in every language.
+- Book updates check the Kindle identifier (ASIN) when available or the author for older pages. Ambiguous title matches stop before highlights are written.
+- Retrying an interrupted export rereads the destination. Concurrent exports from one installation are processed in order, and each highlight and its note stay together in a write.
+- Overlapping review updates preserve local changes, and the popup and reminder alarm coordinate due prompts.
+- Notion database selection follows additional result pages. Manual setup reports when settings are saved and preserves entries after a failed save.
+
+### Security
+
+- Restricted privileged extension messages by sender, bounded network response times, and added rate limiting to the OAuth proxy.
+
 ## [1.9.3] - 2026-07-28
 
 ### Added

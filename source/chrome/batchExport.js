@@ -1,3 +1,4 @@
+/* global extractBookmarks, extractLocation, extractChapter */
 /**
  * Batch Export Content Script
  * Scans the Kindle Notebooks library page and coordinates full library export.
@@ -50,7 +51,8 @@ function scanLibrary() {
 
 /**
  * Parses a single book's notebook from its HTML content.
- * Reuses logic patterns from contentScript.js but adapted for a DOM fragment.
+ * Read both annotation layouts from the fetched document in notebook order.
+ * Each note belongs to the highlight immediately preceding it.
  * @param {string} html The fetched HTML of the notebook page
  * @returns {Object} Data ready for sendToNotion
  */
@@ -100,32 +102,29 @@ function parseNotebookHTML(html, bookInfo) {
   const noteCount = doc.querySelector('#kp-notebook-notes-count')?.textContent.trim().match(/\d+/)?.[0] || '0';
 
   const highlights = [];
-  const highlightElements = doc.querySelectorAll('.kp-notebook-highlight, .highlight-item');
+  const highlightElements = doc.querySelectorAll('.kp-notebook-highlight, .highlight-item, div[data-testid="highlight"]');
   
   highlightElements.forEach((highlight) => {
-    const text = highlight.querySelector('#highlight')?.textContent.trim() || '';
+    const textElement = highlight.querySelector('#highlight') || highlight.querySelector('.highlight-text');
+    const text = textElement?.textContent.trim() || '';
     if (!text) return;
 
-    const colorClass = Array.from(highlight.classList).find(cls => cls.startsWith('kp-notebook-highlight-')) || 'default';
+    const colorClass = Array.from(highlight.classList).find(cls =>
+      cls.startsWith('kp-notebook-highlight-') || cls.startsWith('highlight-color-')
+    ) || 'default';
     const color = colorClass.split('-').pop();
 
-    // Extract location info (simplified for batch)
-    const container = highlight.closest('.kp-notebook-row-separator') || highlight.parentElement;
-    let location = '';
-    const headerElement = container?.querySelector('#annotationHighlightHeader');
-    if (headerElement) {
-      const pageMatch = headerElement.textContent.trim().match(/\|\s*(página|page):\s*(\d+)/i);
-      if (pageMatch) location = `${pageMatch[1]} ${pageMatch[2]}`;
-    }
+    const location = extractLocation(highlight);
+    const chapter = extractChapter(highlight);
 
-    // Extract note
     let note = '';
     const nextSibling = highlight.nextElementSibling;
-    if (nextSibling && (nextSibling.classList.contains('kp-notebook-note') || nextSibling.id === 'note')) {
-      note = nextSibling.querySelector('#note')?.textContent.trim() || '';
+    if (nextSibling?.matches('.kp-notebook-note, .note-item, div[data-testid="note"], #note')) {
+      const noteElement = nextSibling.id === 'note' ? nextSibling : nextSibling.querySelector('#note, .note-text');
+      note = noteElement?.textContent.trim() || '';
     }
 
-    highlights.push({ text, color, note, location, type: 'highlight' });
+    highlights.push({ text, color, note, location, chapter, type: 'highlight' });
   });
 
   return {
@@ -135,7 +134,7 @@ function parseNotebookHTML(html, bookInfo) {
     highlights,
     highlightCount,
     noteCount,
-    bookmarks: [] // Bookmarks are harder to parse correctly without full interactive DOM, skipping for now to prioritize stability
+    bookmarks: extractBookmarks(doc)
   };
 }
 
@@ -171,14 +170,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // 2. Parse the HTML
         const data = parseNotebookHTML(response.html, bookInfo);
         
-        if (!data.highlights || data.highlights.length === 0) {
+        if (!data.highlights.length && !data.bookmarks.length) {
           sendResponse({ success: false, error: "No highlights found in this book" });
           return;
         }
 
         // 3. Send to Notion using existing background handler
         chrome.runtime.sendMessage({ action: 'sendToNotion', data }, (notionResp) => {
-          sendResponse(notionResp || { status: "Done" });
+          const transportError = chrome.runtime.lastError;
+          if (transportError || !notionResp) {
+            sendResponse({ success: false, error: transportError?.message || "No export response" });
+          } else {
+            sendResponse(notionResp);
+          }
         });
       } catch (err) {
         console.error("Error in batch export item processing");

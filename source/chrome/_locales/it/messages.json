@@ -1,4 +1,22 @@
 {
+  "statusNotebookOpen": {
+    "message": "Taccuino Kindle aperto"
+  },
+  "statusNotebookClosed": {
+    "message": "Taccuino Kindle chiuso"
+  },
+  "statusNotionConfigured": {
+    "message": "Notion configurato"
+  },
+  "statusNotionSetup": {
+    "message": "Notion da configurare"
+  },
+  "batchScanEmpty": {
+    "message": "Nessun libro da esportare."
+  },
+  "batchScanFailed": {
+    "message": "Impossibile leggere la libreria Kindle. Ricarica il taccuino e riprova."
+  },
   "extensionName": {
     "message": "Kindle to Notion - Esporta evidenziazioni in 1 clic gratis"
   },
@@ -284,8 +302,8 @@
   "onboardingTip": {
     "message": "Puoi modificare queste impostazioni nella scheda Impostazioni"
   },
-  "onboardingTestConnection": {
-    "message": "Testa connessione"
+  "onboardingSaveFailed": {
+    "message": "Impossibile salvare le impostazioni. Riprova."
   },
   "onboardingPlaceholderToken": {
     "message": "Inserisci il tuo token API Notion"
@@ -408,6 +426,12 @@
   },
   "bgProgressFetchingHighlights": {
     "message": "Recupero evidenziazioni esistenti..."
+  },
+  "bgBookIdentityUncertain": {
+    "message": "Libro non identificato. Controlla titolo, autore ed edizione in Notion."
+  },
+  "bgErrorAmbiguousTitle": {
+    "message": "Più pagine Notion hanno questo titolo. Rinomina le altre pagine e riprova."
   },
   "bgInfoNoNewHighlights": {
     "message": "Info: Nessuna nuova evidenziazione da aggiungere"

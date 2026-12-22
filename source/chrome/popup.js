@@ -18,10 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   })();
 
   // DOM Elements
-  const tabExportBtn = document.getElementById('tab-export-btn');
-  const tabSettingsBtn = document.getElementById('tab-settings-btn');
-  const exportPanel = document.getElementById('export-panel');
-  const settingsPanel = document.getElementById('settings-panel');
+  const tabButtons = document.querySelectorAll('.tab-btn');
 
   const tokenInput = document.getElementById('token');
   const databaseIdInput = document.getElementById('databaseId');
@@ -50,6 +47,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   const manualTokenGroup = document.querySelector('.manual-token-group');
   const manualSetupToggle = document.getElementById('manualSetupToggle');
 
+  function setStatus(dot, active, key) {
+    dot.classList.toggle('connected', active);
+    const label = dot.nextElementSibling;
+    label.dataset.i18n = key;
+    label.textContent = window.I18n.getMessage(key);
+  }
+
+  function showNotionStatus(configured) {
+    setStatus(notionStatusDot, configured, configured ? 'statusNotionConfigured' : 'statusNotionSetup');
+  }
+
   // Load saved settings
   chrome.storage.local.get(['token', 'databaseId', 'titleProperty', 'authorProperty', 'kindleRegion', 'ui_language', 'oauth_authenticated', 'workspace_name'], (result) => {
     tokenInput.value = result.token || '';
@@ -60,9 +68,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (uiLanguageInput) uiLanguageInput.value = result.ui_language || 'browser_default';
 
     // Update status indicators
-    if (result.token && result.databaseId) {
-      notionStatusDot.classList.add('connected');
-    }
+    showNotionStatus(Boolean(result.token && result.databaseId));
 
     // Show OAuth status if authenticated via OAuth
     if (result.oauth_authenticated && result.workspace_name) {
@@ -84,19 +90,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     'read.amazon.com', 'read.amazon.ca', 'read.amazon.co.uk',
     'read.amazon.de', 'read.amazon.fr', 'read.amazon.es',
     'read.amazon.it', 'read.amazon.co.jp', 'read.amazon.com.au',
-    'read.amazon.in', 'read.amazon.com.mx', 'read.amazon.com.br'
+    'read.amazon.in', 'read.amazon.com.mx', 'read.amazon.com.br', 'ler.amazon.com.br'
   ];
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.url) {
       const url = new URL(tab.url);
-      if (SUPPORTED_DOMAINS.includes(url.hostname)) {
-        amazonStatusDot.classList.add('connected');
+      if (SUPPORTED_DOMAINS.includes(url.hostname) && /^\/notebook\/?$/.test(url.pathname)) {
+        setStatus(amazonStatusDot, true, 'statusNotebookOpen');
       }
     }
-  } catch (e) { /* ignore */ }
-
-  // ... (version loading code) ...
+  } catch { /* ignore */ }
 
   // Connect with Notion
   connectButton.addEventListener('click', () => {
@@ -114,8 +118,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (response && response.success) {
         showToast(window.I18n.getMessage("toastConnectedNotion"));
+        tokenInput.value = ''; // The worker saved the new OAuth token; discard any stale input.
         updateOAuthUI(true, response.workspace_name);
-        notionStatusDot.classList.add('connected');
+        chrome.storage.local.get(['databaseId'], ({ databaseId }) => showNotionStatus(Boolean(databaseId)));
         // Auto-fetch databases after successful OAuth
         fetchAndDisplayDatabases();
       } else {
@@ -128,7 +133,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   disconnectButton.addEventListener('click', () => {
     chrome.storage.local.remove(['oauth_authenticated', 'token', 'workspace_name', 'workspace_id', 'bot_id', 'owner'], () => {
       updateOAuthUI(false);
-      notionStatusDot.classList.remove('connected');
+      showNotionStatus(false);
       showToast(window.I18n.getMessage("toastDisconnected"));
       tokenInput.value = '';
     });
@@ -148,6 +153,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       connectedBadge.classList.add('hidden');
       manualTokenGroup.classList.remove('hidden');
       databaseIdGroup.style.display = '';
+      databasePickerGroup.style.display = 'none';
       document.querySelector('.divider-text').classList.remove('hidden');
       manualSetupToggle.classList.add('hidden');
     }
@@ -190,7 +196,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const dbId = databases[0].id.replace(/-/g, '');
         databaseIdInput.value = dbId;
         chrome.storage.local.set({ databaseId: dbId }, () => {
-          notionStatusDot.classList.add('connected');
+          showNotionStatus(true);
           showToast(window.I18n.getMessage('toastDatabaseAutoSet') || 'Database auto-detected and set!');
         });
       }
@@ -227,18 +233,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Show picker, hide manual input
       databasePickerGroup.style.display = '';
       databaseIdGroup.style.display = 'none';
-
-      // When user changes selection, update the databaseId input
-      databasePicker.addEventListener('change', () => {
-        const selectedId = databasePicker.value;
-        if (selectedId) {
-          databaseIdInput.value = selectedId;
-        }
-      });
     });
   }
 
-  // ... (rest of the existing code) ...
+  databasePicker.addEventListener('change', () => {
+    if (databasePicker.value) databaseIdInput.value = databasePicker.value;
+  });
 
   // Load version
   fetch(chrome.runtime.getURL('manifest.json'))
@@ -249,9 +249,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Tab switching
   function switchTab(targetTab) {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    tabButtons.forEach(button => {
+      const selected = button.dataset.tab === targetTab;
+      button.setAttribute('aria-pressed', String(selected));
+    });
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-    document.getElementById(`tab-${targetTab}-btn`).classList.add('active');
     document.getElementById(`${targetTab}-panel`).classList.add('active');
 
     if (targetTab === 'review') {
@@ -259,9 +261,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  tabExportBtn.addEventListener('click', () => switchTab('export'));
-  tabSettingsBtn.addEventListener('click', () => switchTab('settings'));
-  document.getElementById('tab-review-btn').addEventListener('click', () => switchTab('review'));
+  tabButtons.forEach(button => {
+    button.addEventListener('click', () => switchTab(button.dataset.tab));
+  });
 
   // Toggle token visibility
   toggleTokenIcon.addEventListener('click', () => {
@@ -317,6 +319,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(databaseId)) {
+      databaseId = databaseId.replace(/-/g, '');
+      databaseIdInput.value = databaseId;
+    }
+
+    if (!titleProperty || !authorProperty) {
+      showToast(window.I18n.getMessage('onboardingToastFillProperties'));
+      return;
+    }
+
     // Validation — skip token check if OAuth is active
     const isOAuth = connectedBadge && !connectedBadge.classList.contains('hidden');
     if (!token && !isOAuth) {
@@ -335,8 +347,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Save settings
-    chrome.storage.local.set({ token, databaseId, titleProperty, authorProperty, kindleRegion, ui_language }, async () => {
-      notionStatusDot.classList.add('connected');
+    const settings = { databaseId, titleProperty, authorProperty, kindleRegion, ui_language };
+    // A blank manual field must not overwrite the token just saved by OAuth.
+    if (token || !isOAuth) settings.token = token;
+    chrome.storage.local.set(settings, async () => {
+      showNotionStatus(true);
 
       // Re-apply translations immediately if language changed
       await window.I18n.init();
@@ -380,7 +395,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     return new Promise((resolve) => {
       chrome.tabs.sendMessage(tabId, { action: 'export' }, async (response) => {
-        if (chrome.runtime.lastError || !response || !response.status) {
+        if (chrome.runtime.lastError || !response || (!response.status && !response.error)) {
           if (attempt < maxAttempts) {
             const delay = baseDelay * Math.pow(2, attempt - 1);
             setTimeout(() => exportWithRetry(tabId, attempt + 1, maxAttempts).then(resolve), delay);
@@ -391,11 +406,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         } else {
           spinner.classList.add('hidden');
-          showToast(response.status);
+          showToast(response.status || response.error);
 
           // Seed engagement SRS and check for in-app prompt
-          if (!response.status.startsWith('Error')) {
-            seedEngagement();
+          if (response.success === true) {
+            await seedEngagement();
             const engagementType = await checkEngagement();
             if (engagementType) {
               setTimeout(() => showEngagementModal(engagementType), 1500);
@@ -430,7 +445,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let reviewQueue = [];
   let reviewIndex = 0;
-  let totalReviewCount = 0;
+  let reviewInFlight = false;
   let starredMode = false;
   let starredHighlights = [];
   let starredIndex = 0;
@@ -456,7 +471,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       reviewQueue = Array.isArray(queue) ? queue : [];
-      totalReviewCount = reviewQueue.length;
       reviewIndex = 0;
 
       if (reviewQueue.length === 0) {
@@ -551,10 +565,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const h = list[index];
-    const card = document.getElementById('reviewCard');
-
-    // Remove exit animation class
-    card.classList.remove('card-exit');
 
     document.getElementById('reviewProgress').textContent = `${index + 1} / ${total}`;
     document.getElementById('reviewColorDot').setAttribute('data-color', h.color || 'default');
@@ -580,17 +590,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function handleReviewAction(action) {
     const h = reviewQueue[reviewIndex];
-    if (!h || starredMode) return;
-
-    const card = document.getElementById('reviewCard');
-    card.classList.add('card-exit');
+    if (!h || starredMode || reviewInFlight) return;
+    reviewInFlight = true;
 
     // Mark reviewed in background
     chrome.runtime.sendMessage({
       action: 'srs_markReviewed',
       highlightId: h.id,
       reviewAction: action
-    }, () => {
+    }, (result) => {
+      if (chrome.runtime.lastError || !result || result.error) {
+        reviewInFlight = false;
+        showToast(chrome.runtime.lastError?.message || result?.error || 'Review could not be saved. Please try again.');
+        return;
+      }
       // Refresh stats
       chrome.runtime.sendMessage({ action: 'srs_getStats' }, (stats) => {
         if (stats && !stats.error) {
@@ -598,13 +611,13 @@ document.addEventListener('DOMContentLoaded', async () => {
           document.getElementById('starredCount').textContent = stats.starredCount || 0;
         }
       });
+      // Advance only after persistence succeeds, once per reviewed card.
+      setTimeout(() => {
+        reviewInFlight = false;
+        if (reviewQueue[reviewIndex]?.id === h.id) reviewIndex++;
+        renderCurrentCard();
+      }, 350);
     });
-
-    // Advance to next card after animation
-    setTimeout(() => {
-      reviewIndex++;
-      renderCurrentCard();
-    }, 350);
   }
 
   document.getElementById('reviewDismiss').addEventListener('click', () => handleReviewAction('dismiss'));
@@ -668,7 +681,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   };
 
-  function showEngagementModal(type) {
+  async function showEngagementModal() {
+    const type = await recordEngagementShown();
     const content = ENGAGEMENT_CONTENT[type];
     if (!content) return;
     currentEngagementType = type;
@@ -680,8 +694,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     engagementOverlay.classList.remove('hidden');
 
-    // Advance SRS interval so push notifications don't duplicate
-    recordEngagementShown();
+
   }
 
   function hideEngagementModal() {

@@ -1,0 +1,5 @@
+{
+  "version": 2,
+  "functions": { "server.js": { "runtime": "nodejs20.x" } },
+  "routes": [{ "src": "/(.*)", "dest": "server.js" }]
+}

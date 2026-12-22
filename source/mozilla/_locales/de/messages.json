@@ -1,4 +1,22 @@
 {
+  "statusNotebookOpen": {
+    "message": "Kindle-Notizbuch offen"
+  },
+  "statusNotebookClosed": {
+    "message": "Kindle-Notizbuch nicht geöffnet"
+  },
+  "statusNotionConfigured": {
+    "message": "Notion eingerichtet"
+  },
+  "statusNotionSetup": {
+    "message": "Notion einrichten"
+  },
+  "batchScanEmpty": {
+    "message": "Keine Bücher zum Exportieren gefunden."
+  },
+  "batchScanFailed": {
+    "message": "Die Kindle-Bibliothek konnte nicht gelesen werden. Lade die Notizbuchseite neu und versuche es erneut."
+  },
   "extensionName": {
     "message": "Kindle to Notion - Kindle-Highlights mit 1 Klick kostenlos exportieren"
   },
@@ -287,8 +305,8 @@
   "onboardingTip": {
     "message": "Du kannst diese Einstellungen später im Einstellungen-Tab ändern"
   },
-  "onboardingTestConnection": {
-    "message": "Verbindung testen"
+  "onboardingSaveFailed": {
+    "message": "Speichern fehlgeschlagen. Bitte erneut versuchen."
   },
   "onboardingPlaceholderToken": {
     "message": "Gib dein Notion API-Token ein"
@@ -411,6 +429,12 @@
   },
   "bgProgressFetchingHighlights": {
     "message": "Vorhandene Markierungen werden abgerufen..."
+  },
+  "bgBookIdentityUncertain": {
+    "message": "Die Buchzuordnung ist unklar. Prüfe Titel, Autor und Ausgabe in Notion."
+  },
+  "bgErrorAmbiguousTitle": {
+    "message": "Mehrere Notion-Seiten haben diesen Titel. Benenne die anderen Seiten um und versuche es erneut."
   },
   "bgInfoNoNewHighlights": {
     "message": "Info: Keine neuen Markierungen hinzuzufügen"

@@ -1,4 +1,22 @@
 {
+  "statusNotebookOpen": {
+    "message": "Kindleノートを表示中"
+  },
+  "statusNotebookClosed": {
+    "message": "Kindleノート未表示"
+  },
+  "statusNotionConfigured": {
+    "message": "Notion設定済み"
+  },
+  "statusNotionSetup": {
+    "message": "Notion未設定"
+  },
+  "batchScanEmpty": {
+    "message": "エクスポートする本が見つかりませんでした。"
+  },
+  "batchScanFailed": {
+    "message": "Kindleライブラリを読み取れませんでした。ノートブックを再読み込みして、もう一度お試しください。"
+  },
   "extensionName": {
     "message": "Kindle to Notion - ワンクリックでハイライトを無料エクスポート"
   },
@@ -287,8 +305,8 @@
   "onboardingTip": {
     "message": "これらの設定は後で設定タブで変更できます"
   },
-  "onboardingTestConnection": {
-    "message": "接続テスト"
+  "onboardingSaveFailed": {
+    "message": "設定を保存できませんでした。もう一度お試しください。"
   },
   "onboardingPlaceholderToken": {
     "message": "Notion APIトークンを入力"
@@ -411,6 +429,12 @@
   },
   "bgProgressFetchingHighlights": {
     "message": "既存のハイライトを取得中..."
+  },
+  "bgBookIdentityUncertain": {
+    "message": "書籍を特定できません。Notion でタイトル、著者、版を確認してください。"
+  },
+  "bgErrorAmbiguousTitle": {
+    "message": "同じタイトルの Notion ページが複数あります。他のページのタイトルを変更してから、もう一度お試しください。"
   },
   "bgInfoNoNewHighlights": {
     "message": "情報: 追加する新しいハイライトはありません"
