@@ -18,6 +18,7 @@
   "author": "",
   "license": "ISC",
   "type": "commonjs",
+  "packageManager": "npm@11.19.1",
   "bugs": {
     "url": "https://github.com/tuliosousapro/Kindle-To-Notion-Extension/issues"
   },
@@ -28,7 +29,8 @@
     "globals": "^17.15.0",
     "jest": "^30.5.1",
     "jest-environment-jsdom": "^30.5.2",
-    "jsdom": "^31.3.0"
+    "jsdom": "^31.3.0",
+    "turbo": "^2.11.17"
   },
   "overrides": {
     "glob": "15.0.0",
