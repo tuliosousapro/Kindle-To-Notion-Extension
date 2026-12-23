@@ -15,10 +15,11 @@ interface ChangelogEntry {
 function parseChangelog(markdown: string): ChangelogEntry[] {
   const entries: ChangelogEntry[] = [];
   const versionRegex = /^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})/;
-  const sections = markdown.split(/\r?\n## \[ /);
+  const sections = markdown.split(/\r?\n## \[/);
   
   // Custom titles matching the old hardcoded ones for flavor
   const titleMap: Record<string, string> = {
+    "1.10.2": "Safer Notion sign-in and connection checks",
     "1.8.0": "The Global Sync Update",
     "1.7.2": "Stability & Performance",
     "1.7.0": "Notion Template Integration",
@@ -53,12 +54,7 @@ function parseChangelog(markdown: string): ChangelogEntry[] {
       const trimmed = line.trim();
       // Extract bullet points
       if (trimmed.startsWith('- ')) {
-        // Strip markdown bold if present, actually let's keep the "**" inside 
-        // since the old page didn't use react-markdown it will render text exactly.
-        // Actually the old data didn't have bold markdown in it. If there is, we might 
-        // want to strip or render html. Let's see if we should strip markdown bold just in case:
-        let text = trimmed.substring(2).trim();
-        let text = trimmed.substring(2).trim().replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1').replace(/\[(.*?)\]\(.*?\)/g, '$1');
+        const text = trimmed.substring(2).trim().replace(/\*\*(.*?)\*\*/g, '$1').replace(/`(.*?)`/g, '$1').replace(/\[(.*?)\]\(.*?\)/g, '$1');
         changes.push(text);
       }
     }
