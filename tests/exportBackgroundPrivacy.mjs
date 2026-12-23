@@ -14,10 +14,11 @@ registerHooks({
 
 const privateText = 'PRIVATE_READING_DATA';
 const asin = 'B0PRIVACY1';
+const databaseId = '12345678-1234-1234-1234-123456789abc';
 const notebookURL = `https://read.amazon.com/notebook?asin=${asin}`;
 const extensionId = 'test-extension-id';
 const notebookSender = { id: extensionId, tab: { id: 1 }, frameId: 0, url: 'https://read.amazon.com/notebook' };
-const coverURL = `https://images.example/${privateText}_SL1500_.jpg`;
+const coverURL = `https://m.media-amazon.com/images/I/${privateText}_SL1500_.jpg`;
 const exportData = {
   title: `${privateText}_TITLE`, author: `${privateText}_AUTHOR`,
   highlights: [{ text: `${privateText}_HIGHLIGHT`, note: `${privateText}_NOTE`, chapter: `${privateText}_CHAPTER`, color: 'blue', location: 'Page 42' }],
@@ -67,8 +68,10 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       }
       if (url.endsWith('/query')) {
         if (scenario === 'search-http') return response(privateText, false);
+        if (scenario === 'multiple') return response({ results: [{ id: 'a' }, { id: 'b' }], has_more: false });
+        if (scenario === 'partial') return response({ results: [{ id: 'a' }], has_more: true });
         const existing = ['update', 'duplicate', 'blocks-http', 'count-http', 'count-network', 'append-http'].includes(scenario);
-        return response({ results: existing ? [{ id: `${privateText}_PAGE` }] : [] });
+        return response({ has_more: false, results: existing ? [{ id: `${privateText}_PAGE` }] : [] });
       }
       if (url.includes('/children?')) {
         if (scenario === 'blocks-http') return response(privateText, false);
@@ -126,7 +129,7 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
     stored = {};
     await import(new URL(`${browser}/background.js`, sourceRoot));
     t.beforeEach(() => {
-      stored = { token: `${privateText}_TOKEN`, databaseId: 'test-db', titleProperty: 'Title', authorProperty: 'Author' };
+      stored = { token: `${privateText}_TOKEN`, databaseId: databaseId.replaceAll('-', ''), titleProperty: 'Title', authorProperty: 'Author' };
       requests = [];
       logs = [];
       scenario = 'create';
@@ -139,7 +142,6 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
         scenario = name;
         logs = [];
         requests = [];
-        stored = { token: `${privateText}_TOKEN`, databaseId: 'test-db', titleProperty: 'Title', authorProperty: 'Author' };
         if (name === 'missing-token') delete stored.token;
         if (name === 'missing-properties') delete stored.authorProperty;
         const message = name.startsWith('chapter')
@@ -154,12 +156,14 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
           assert.deepEqual(result, { success: true, html: `<p>${privateText}</p>` });
         } else if (name.startsWith('chapter')) {
           assert.equal(result.success, false);
+          assert.ok(!result.error.includes(privateText));
         } else if (name === 'missing-token' || name === 'missing-properties') {
           assert.equal(result.status, name === 'missing-token' ? 'bgErrorMissingTokenOrDb' : 'bgErrorMissingProperties');
           assert.equal(requests.length, 0);
         } else if (['search-http', 'blocks-http', 'append-http', 'create-http', 'create-invalid'].includes(name)) {
           assert.ok(result.status.startsWith('Error:'));
-          assert.ok(result.status.includes(privateText)); // Keep the existing caller response.
+          assert.ok(!result.status.includes(privateText));
+          if (name.endsWith('-http')) assert.match(result.status, /\(HTTP 400\)$/);
         } else if (name === 'duplicate') {
           assert.equal(result.status, 'bgInfoNoNewHighlights');
           assert.ok(!requests.some(request => request.method === 'PATCH'));
@@ -182,14 +186,16 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
             assert.equal(cached[0].note, exportData.highlights[0].note);
           }
         }
-        for (const args of logs) {
-          for (const arg of args) {
-            assert.ok(['string', 'number'].includes(typeof arg), 'Console received an object');
-            assert.ok(!String(arg).includes(privateText), 'Console received private reading data');
-            assert.ok(!String(arg).includes(asin), 'Console received a private book identifier');
-          }
-        }
+        assertPrivateLogs();
       });
+    }
+
+    function assertPrivateLogs() {
+      for (const arg of logs.flat()) {
+        assert.ok(['string', 'number'].includes(typeof arg), 'Console received an object');
+        assert.ok(!String(arg).includes(privateText), 'Console received private reading data');
+        assert.ok(!String(arg).includes(asin), 'Console received a private book identifier');
+      }
     }
 
     const send = async (message, sender = notebookSender) => {
@@ -197,6 +203,98 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       await setImmediate();
       return result;
     };
+
+    const withCover = { ...exportData, amazonLink: `https://www.amazon.com/dp/${asin}` };
+    for (const [origin, allowed] of [
+      ['https://images-na.ssl-images-amazon.com', true],
+      ['https://images-eu.ssl-images-amazon.com', true],
+      ['https://images-fe.ssl-images-amazon.com', true],
+      ['https://m.media-amazon.com.example.org', false],
+      ['https://example.org', false],
+      ['http://m.media-amazon.com', false],
+      ['https://user@m.media-amazon.com', false],
+      ['https://m.media-amazon.com:8443', false],
+    ]) {
+      await t.test(`checks extracted cover origin ${origin}`, async t => {
+        const image = origin + '/images/I/book_SL1500_.jpg';
+        const fetch = globalThis.fetch;
+        t.mock.method(globalThis, 'fetch', (url, options) => url.includes('/dp/')
+          ? new Response(`<img src="${image}">`)
+          : fetch(url, options));
+        const result = await send({ action: 'sendToNotion', data: withCover });
+        assert.equal(result.status, 'bgStatusExportSuccess');
+        const page = JSON.parse(requests.find(r => r.url.endsWith('/pages')).body);
+        assert.deepEqual(page.cover, allowed ? { type: 'external', external: { url: image } } : null);
+      });
+    }
+
+    for (const [label, data, settings] of [
+      ['missing data', undefined],
+      ['invalid database ID', withCover, { databaseId: databaseId + '/extra' }],
+      ['non-string database ID', withCover, { databaseId: [databaseId] }],
+      ['blank token', withCover, { token: ' ' }],
+      ['invalid property name', withCover, { authorProperty: {} }],
+      ['blank title', { ...withCover, title: ' ' }],
+      ['oversized title', { ...withCover, title: 'x'.repeat(2001) }],
+      ['invalid author', { ...withCover, author: [] }],
+      ['non-array highlights', { ...withCover, highlights: { length: 1 } }],
+      ['sparse highlights', { ...withCover, highlights: Array(1) }],
+      ['missing highlight', { ...withCover, highlights: [...exportData.highlights, null] }],
+      ['blank highlight', { ...withCover, highlights: [{ text: '  ' }] }],
+      ['invalid note', { ...withCover, highlights: [{ text: privateText, note: {} }] }],
+      ['invalid color', { ...withCover, highlights: [{ text: privateText, color: 1 }] }],
+      ['invalid chapter', { ...withCover, highlights: [{ text: privateText, chapter: [] }] }],
+      ['oversized chapter', { ...withCover, highlights: [{ text: privateText, chapter: 'x'.repeat(2001) }] }],
+      ['non-array bookmarks', { ...withCover, bookmarks: {} }],
+      ['missing bookmark', { ...withCover, bookmarks: [null] }],
+      ['invalid bookmark location', { ...withCover, bookmarks: [{ location: 42 }] }],
+      ['oversized bookmark with prefix', { ...withCover, bookmarks: [{ location: 'x'.repeat(1990) }] }],
+      ['invalid bookmark text', { ...withCover, bookmarks: [{ text: {} }] }],
+    ]) {
+      await t.test(`rejects export before cover or Notion requests: ${label}`, async () => {
+        Object.assign(stored, settings);
+        const result = await send({ action: 'sendToNotion', data });
+        assert.equal(requests.length, 0);
+        assert.equal(storageActivity.writes, 0);
+        if (settings) assert.match(result.status, /^(Error:|bgError)/);
+        else assert.equal(result.status, 'Error: Invalid Kindle notebook data');
+        assert.ok(!JSON.stringify([result, logs]).includes(privateText));
+      });
+    }
+
+    for (const name of ['multiple', 'partial']) {
+      await t.test(`stops at the title query for ${name} results`, async () => {
+        scenario = name;
+        const result = await send({ action: 'sendToNotion', data: exportData });
+        assert.equal(result.status, 'Error: Cannot identify a unique Notion page. Check for duplicate titles.');
+        assert.equal(requests.length, 1);
+        assert.ok(requests[0].url.endsWith('/query'));
+      });
+    }
+
+    await t.test('preserves the existing empty notebook message without fetching a cover', async () => {
+      const result = await send({ action: 'sendToNotion', data: { ...withCover, highlights: [] } });
+      assert.equal(result.status, 'bgErrorNoHighlightsData');
+      assert.equal(requests.length, 0);
+    });
+
+    await t.test('preserves a UUID, long text and optional fields across export batches', async () => {
+      stored.databaseId = databaseId;
+      const text = 'x'.repeat(2001);
+      const highlights = Array.from({ length: 101 }, (_, i) => ({ text: String(i) }));
+      highlights[0] = { text, note: text, color: 'constructor' };
+      const data = { ...exportData, author: '', highlights, bookmarks: [{ location: 'Page 42' }] };
+      const result = await send({ action: 'sendToNotion', data });
+      assert.equal(result.status, 'bgStatusExportSuccess');
+      assert.equal(requests[0].url, `https://api.notion.com/v1/data_sources/${databaseId}/query`);
+      const page = JSON.parse(requests[1].body);
+      assert.equal(page.parent.data_source_id, databaseId);
+      assert.equal(page.children[1].quote.color, 'gray_background');
+      assert.equal(page.children[1].quote.rich_text.map(r => r.text.content).join(''), text);
+      assert.equal(page.children[2].callout.rich_text.slice(2).map(r => r.text.content).join(''), text);
+      assert.equal(JSON.parse(requests[2].body).children.at(-1).callout.icon.emoji, '📌');
+    });
+
     const manifest = JSON.parse(readFileSync(new URL(`${browser}/manifest.json`, sourceRoot)));
     const notebookOrigins = manifest.content_scripts[0].matches.map(pattern => new URL(pattern).origin);
     const storeOrigins = manifest.host_permissions.filter(pattern => pattern.startsWith('https://www.amazon.')).map(pattern => new URL(pattern).origin);
@@ -418,6 +516,128 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
         settings: { dailyCount: 5, notificationsEnabled: true },
         todayQueue: [], todayDate: null,
       };
+    }
+
+    const popup = { id: extensionId, url: `${extensionRoot}popup.html` };
+    for (const action of ['startOAuth', 'fetchDatabases', 'sendToNotion']) {
+      for (const failure of ['http', 'network', 'invalid JSON']) {
+        await t.test(`${action} keeps ${failure} details out of replies and logs`, async t => {
+          const response = new Response(privateText, {
+            status: failure === 'http' ? 403 : 200, statusText: privateText,
+          });
+          const readText = t.mock.method(response, 'text');
+          const fetch = t.mock.method(globalThis, 'fetch', async () => {
+            if (failure === 'network') throw new Error(privateText);
+            return response;
+          });
+          const exporting = action === 'sendToNotion';
+          const result = exporting ? await send({ action, data: exportData }) : await send({ action }, popup);
+          assert.equal(fetch.mock.callCount(), 1);
+          if (exporting) assert.match(result.status, /^Error: /);
+          else assert.equal(result.success, false);
+          const message = exporting ? result.status : result.error;
+          assert.ok(message && !JSON.stringify(result).includes(privateText));
+          assertPrivateLogs();
+          if (failure === 'http') {
+            assert.match(message, /\(HTTP 403\)$/);
+            assert.equal(readText.mock.callCount(), 0);
+          }
+        });
+      }
+    }
+
+    await t.test('keeps browser sign-in errors out of replies and logs', async t => {
+      t.mock.method(chrome.identity, 'launchWebAuthFlow', (options, callback) => {
+        chrome.runtime.lastError = { message: privateText };
+        callback();
+        delete chrome.runtime.lastError;
+      });
+      const result = await send({ action: 'startOAuth' }, popup);
+      assert.equal(result.success, false);
+      assert.ok(result.error && !result.error.includes(privateText));
+      assertPrivateLogs();
+      assert.equal(requests.length, 0);
+    });
+
+    await t.test('a failed second batch on a new page returns only a safe append error', async t => {
+      const fetch = globalThis.fetch;
+      t.mock.method(globalThis, 'fetch', (url, options) => url.endsWith('/children')
+        ? new Response(privateText, { status: 429, statusText: privateText })
+        : fetch(url, options));
+      const data = { ...exportData, highlights: Array(101).fill({ text: privateText }) };
+      const result = await send({ action: 'sendToNotion', data });
+      assert.equal(result.status, 'Error: Failed to append blocks (HTTP 429)');
+      assertPrivateLogs();
+    });
+
+    const review = { action: 'srs_markReviewed', highlightId: 'test-highlight', reviewAction: 'star' };
+    for (const message of [
+      { ...review, reviewAction: 'unknown' },
+      { ...review, reviewAction: undefined },
+      { ...review, highlightId: '' },
+      { ...review, highlightId: ['test-highlight'] },
+      { action: 'srs_getDailyReview', count: -1 },
+      { action: 'srs_getDailyReview', count: 1.5 },
+      { action: 'srs_getDailyReview', count: '2' },
+      { action: 'srs_updateSettings', settings: null },
+      { action: 'srs_updateSettings', settings: [] },
+      { action: 'srs_updateSettings', settings: {} },
+      { action: 'srs_updateSettings', settings: { dailyCount: 0 } },
+      { action: 'srs_updateSettings', settings: { dailyCount: Number.MAX_SAFE_INTEGER + 1 } },
+      { action: 'srs_updateSettings', settings: { notificationsEnabled: 'false' } },
+      { action: 'srs_updateSettings', settings: { dailyCount: 3, extra: true } },
+    ]) {
+      await t.test(`rejects invalid review input without saving ${JSON.stringify(message)}`, async () => {
+        seedVault();
+        const before = structuredClone(stored);
+        const result = await send(message, popup);
+        assert.ok(result?.error);
+        assert.deepEqual(stored, before);
+        assert.equal(storageActivity.writes, 0);
+      });
+    }
+
+    await t.test('only reviews own records, including when reading a cached queue', async () => {
+      seedVault();
+      const vault = stored.srs_vault;
+      const inherited = { ...vault.highlights['test-highlight'], id: 'inherited' };
+      Object.setPrototypeOf(vault.highlights, { inherited });
+      vault.todayDate = new Date().toISOString().split('T')[0];
+      vault.todayQueue = ['inherited', 'test-highlight'];
+      assert.deepEqual(await send({ action: 'srs_getDailyReview' }, popup), [vault.highlights['test-highlight']]);
+      assert.equal(await send({ ...review, highlightId: 'inherited' }, popup), null);
+      assert.equal(inherited.reviewCount, 0);
+      assert.equal(storageActivity.writes, 0);
+    });
+
+    await t.test('uses the default for a bad saved count and accepts partial settings', async () => {
+      seedVault();
+      const vault = stored.srs_vault;
+      vault.settings.dailyCount = -1;
+      for (let i = 0; i < 6; i++) {
+        vault.highlights[i] = { ...vault.highlights['test-highlight'], id: String(i) };
+      }
+      assert.equal((await send({ action: 'srs_getDailyReview' }, popup)).length, 5);
+      assert.deepEqual(await send({ action: 'srs_updateSettings', settings: { dailyCount: 2 } }, popup), { success: true });
+      assert.deepEqual(vault.settings, { dailyCount: 2, notificationsEnabled: true });
+      vault.todayDate = null;
+      assert.equal((await send({ action: 'srs_getDailyReview' }, popup)).length, 2);
+    });
+
+    for (const [reviewAction, interval] of [['dismiss', 3], ['star', 5], ['forgot', 1]]) {
+      await t.test(`preserves ${reviewAction} scheduling`, async () => {
+        seedVault();
+        const vault = stored.srs_vault;
+        vault.highlights['test-highlight'].interval = 2;
+        vault.highlights['test-highlight'].starred = false;
+        const queue = await send({ action: 'srs_getDailyReview', count: 1 }, popup);
+        assert.equal(queue.length, 1);
+        const result = await send({ ...review, reviewAction }, popup);
+        assert.equal(result.interval, interval);
+        assert.equal(result.starred, reviewAction === 'star');
+        assert.equal(vault.stats.totalReviews, 1);
+        assert.deepEqual(vault.todayQueue, []);
+      });
     }
 
     const untrustedUiSenders = [

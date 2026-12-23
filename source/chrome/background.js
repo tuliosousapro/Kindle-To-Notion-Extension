@@ -107,6 +107,26 @@ const ENGAGEMENT_ALARM = 'k2n-engagement';
   }
 })();
 
+// Discard provider error bodies. They can echo credentials or reading data.
+async function fetchProvider(url, options) {
+  const response = await fetchWithTimeout(url, options);
+  if (response.ok) return response;
+
+  await response.body?.cancel();
+  const error = new Error('Provider request failed');
+  error.status = response.status;
+  throw error;
+}
+
+// Only a fixed operation label and a numeric HTTP status may reach callers or logs.
+function providerFailure(label, error) {
+  const status = error?.status;
+  const message = Number.isInteger(status) && status >= 400 && status <= 599
+    ? `${label} (HTTP ${status})` : label;
+  console.error(message);
+  return message;
+}
+
 // Handle OAuth token exchange via proxy server
 async function exchangeCodeForToken(code, state, savedState) {
   // Verify state matches (CSRF protection)
@@ -116,75 +136,54 @@ async function exchangeCodeForToken(code, state, savedState) {
 
   const redirectUri = getOAuthRedirectUri();
 
-  try {
-    // Call proxy server to exchange code for token
-    const response = await fetchWithTimeout(`${OAUTH_CONFIG.proxyServerUrl}/oauth/token`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        code: code,
-        redirect_uri: redirectUri
-      })
-    });
+  const response = await fetchProvider(`${OAUTH_CONFIG.proxyServerUrl}/oauth/token`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      code: code,
+      redirect_uri: redirectUri
+    })
+  });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Token exchange failed: ${errorText}`);
-    }
+  const data = await response.json();
 
-    const data = await response.json();
-
-    if (!data.access_token) {
-      throw new Error('No access token received from proxy server');
-    }
-
-    return {
-      access_token: data.access_token,
-      workspace_id: data.workspace_id,
-      workspace_name: data.workspace_name,
-      bot_id: data.bot_id,
-      owner: data.owner
-    };
-  } catch (error) {
-    console.error('Token exchange error:', error);
-    throw error;
+  if (!data.access_token) {
+    throw new Error('No access token received from proxy server');
   }
+
+  return {
+    access_token: data.access_token,
+    workspace_id: data.workspace_id,
+    workspace_name: data.workspace_name,
+    bot_id: data.bot_id,
+    owner: data.owner
+  };
 }
 
 // Search for databases in Notion workspace
 async function searchNotionDatabases(token) {
-  try {
-    const response = await fetchWithTimeout('https://api.notion.com/v1/search', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'Notion-Version': '2025-09-03'
+  const response = await fetchProvider('https://api.notion.com/v1/search', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'Notion-Version': '2025-09-03'
+    },
+    body: JSON.stringify({
+      filter: {
+        value: 'data_source',
+        property: 'object'
       },
-      body: JSON.stringify({
-        filter: {
-          value: 'data_source',
-          property: 'object'
-        },
-        sort: {
-          direction: 'descending',
-          timestamp: 'last_edited_time'
-        }
-      })
-    });
+      sort: {
+        direction: 'descending',
+        timestamp: 'last_edited_time'
+      }
+    })
+  });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Failed to search databases: ${errorText}`);
-    }
-
-    return await response.json();
-  } catch (error) {
-    console.error('Database search error:', error);
-    throw error;
-  }
+  return response.json();
 }
 
 // ========================================
@@ -220,17 +219,18 @@ function groupHighlightsByChapter(highlights) {
   return { groups, noChapter };
 }
 
-// Helper: split text into chunks of maxLen to respect Notion's 2000 char limit per rich_text element
+const NOTION_TEXT_LIMIT = 2000;
+
+// Highlights and notes can span rich-text elements. Metadata must fit in one.
 function splitTextIntoRichTextElements(content, annotations) {
-  const MAX_LEN = 2000;
-  if (content.length <= MAX_LEN) {
+  if (content.length <= NOTION_TEXT_LIMIT) {
     const el = { text: { content } };
     if (annotations) el.annotations = annotations;
     return [el];
   }
   const elements = [];
-  for (let i = 0; i < content.length; i += MAX_LEN) {
-    const el = { text: { content: content.slice(i, i + MAX_LEN) } };
+  for (let i = 0; i < content.length; i += NOTION_TEXT_LIMIT) {
+    const el = { text: { content: content.slice(i, i + NOTION_TEXT_LIMIT) } };
     if (annotations) el.annotations = annotations;
     elements.push(el);
   }
@@ -240,7 +240,8 @@ function splitTextIntoRichTextElements(content, annotations) {
 // Helper function to create a highlight block with location
 function createHighlightBlock(highlight) {
   const { text, color, note, location } = highlight;
-  const notionColor = colorMap[color?.toLowerCase()] || 'gray_background';
+  const colorKey = color?.toLowerCase();
+  const notionColor = Object.hasOwn(colorMap, colorKey) ? colorMap[colorKey] : colorMap.default;
 
   const blocks = [];
 
@@ -422,6 +423,13 @@ function getNotebookFetchUrl(value, sender) {
   return `${source.origin}/notebook?asin=${asins[0]}`;
 }
 
+const COVER_IMAGE_HOSTS = new Set([
+  'm.media-amazon.com',
+  'images-na.ssl-images-amazon.com',
+  'images-eu.ssl-images-amazon.com',
+  'images-fe.ssl-images-amazon.com'
+]);
+
 function getCoverFetchUrl(value) {
   const url = parseAmazonUrl(value);
   if (!url) return null;
@@ -526,9 +534,10 @@ async function fetchHighResCover(amazonLink, retryCount = 0) {
     for (const pattern of patterns) {
       const match = text.match(pattern);
       if (match && match[1]) {
-        const coverUrl = match[1];
+        const coverUrl = parseAmazonUrl(match[1]);
+        if (!coverUrl || !COVER_IMAGE_HOSTS.has(coverUrl.hostname)) continue;
         console.log('✅ Fetched high-res cover');
-        return coverUrl;
+        return coverUrl.href;
       }
     }
 
@@ -556,6 +565,33 @@ async function fetchHighResCover(amazonLink, retryCount = 0) {
 
     return '';
   }
+}
+
+function isNonBlankString(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isValidExportData(data) {
+  const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const fitsField = (value, prefix = '') => typeof value === 'string' && value.length + prefix.length <= NOTION_TEXT_LIMIT;
+  const validPosition = (item, prefix) => isRecord(item) &&
+    (item.chapter === undefined || fitsField(item.chapter)) &&
+    (item.location === undefined || fitsField(item.location, prefix));
+
+  if (!isRecord(data) || !fitsField(data.title) || !data.title.trim() || !fitsField(data.author)) return false;
+  const { highlights, bookmarks = [] } = data;
+  if (!Array.isArray(highlights) || !Array.isArray(bookmarks)) return false;
+
+  for (const highlight of highlights) {
+    if (!validPosition(highlight, '📍 ') || !isNonBlankString(highlight.text) ||
+        (highlight.note !== undefined && typeof highlight.note !== 'string') ||
+        (highlight.color !== undefined && !fitsField(highlight.color))) return false;
+  }
+  for (const bookmark of bookmarks) {
+    if (!validPosition(bookmark, 'Bookmark • ') ||
+        (bookmark.text !== undefined && typeof bookmark.text !== 'string')) return false;
+  }
+  return true;
 }
 
 function isTrustedUiSender(sender) {
@@ -616,10 +652,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           },
           async (redirectUrl) => {
             if (chrome.runtime.lastError) {
-              console.error('OAuth error:', chrome.runtime.lastError);
               sendResponse({
                 success: false,
-                error: chrome.runtime.lastError.message
+                error: providerFailure('Notion sign-in did not finish')
               });
               return;
             }
@@ -656,19 +691,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 workspace_name: tokenData.workspace_name
               });
             } catch (error) {
-              console.error('Token exchange failed:', error);
               sendResponse({
                 success: false,
-                error: error.message
+                error: providerFailure('Retry sign-in', error)
               });
             }
           }
         );
       } catch (error) {
-        console.error('OAuth initialization failed:', error);
         sendResponse({
           success: false,
-          error: error.message
+          error: providerFailure('Could not start Notion sign-in', error)
         });
       }
     })();
@@ -697,10 +730,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           databases: databasesData.results
         });
       } catch (error) {
-        console.error('Failed to fetch databases:', error);
         sendResponse({
           success: false,
-          error: error.message
+          error: providerFailure('Failed to fetch databases', error)
         });
       }
     })();
@@ -744,8 +776,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           html: html
         });
       } catch (error) {
-        console.error('❌ Error fetching chapter data');
-        sendResponse({ success: false, error: error.message });
+        sendResponse({ success: false, error: providerFailure('Failed to fetch page', error) });
       }
     })();
     return true; // Keep message channel open for async response
@@ -755,19 +786,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       try {
         const { token, databaseId, titleProperty, authorProperty } = await chrome.storage.local.get(['token', 'databaseId', 'titleProperty', 'authorProperty']);
-        if (!token || !databaseId) {
+        if (!isNonBlankString(token) || !databaseId) {
           sendResponse({ status: getBgMessage('bgErrorMissingTokenOrDb') });
           return;
         }
-        if (!titleProperty || !authorProperty) {
+        // This ID becomes a URL path segment. Accept compact and hyphenated Notion UUIDs.
+        if (typeof databaseId !== 'string' || !/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(databaseId)) {
+          sendResponse({ status: 'Error: ' + getBgMessage('toastInvalidDatabaseId') });
+          return;
+        }
+        if (!isNonBlankString(titleProperty) || !isNonBlankString(authorProperty)) {
           console.error('Missing title or author property names');
           sendResponse({ status: getBgMessage('bgErrorMissingProperties') });
           return;
         }
 
-        let { title, author, amazonLink, highlights, bookmarks } = message.data;
-
-        if (!highlights || highlights.length === 0) {
+        if (!isValidExportData(message.data)) {
+          sendResponse({ status: 'Error: Invalid Kindle notebook data' });
+          return;
+        }
+        const { title, author, amazonLink, highlights, bookmarks } = message.data;
+        if (highlights.length === 0) {
           console.warn('No highlights data received');
           sendResponse({ status: getBgMessage('bgErrorNoHighlightsData') });
           return;
@@ -783,10 +822,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         chrome.runtime.sendMessage({ action: 'progress', status: getBgMessage('bgProgressCheckingDuplicates') });
         console.log('Sent initial response, proceeding with duplicate check');
 
-        let searchResponse;
+        let searchData;
         try {
           // Notion API 2025-09-03: Use /v1/data_sources for querying
-          searchResponse = await fetchWithTimeout('https://api.notion.com/v1/data_sources/' + databaseId + '/query', {
+          const searchResponse = await fetchProvider('https://api.notion.com/v1/data_sources/' + databaseId + '/query', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${token}`,
@@ -800,14 +839,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               }
             })
           });
-          if (!searchResponse.ok) throw new Error('Search failed: ' + await searchResponse.text());
-        } catch (fetchError) {
-          console.error('Search fetch failed');
-          sendResponse({ status: 'Error: Failed to search existing pages - ' + fetchError.message });
+          searchData = await searchResponse.json();
+        } catch (error) {
+          sendResponse({ status: providerFailure('Error: Page search failed', error) });
           return;
         }
-        const searchData = await searchResponse.json();
-        console.log('Search results length:', searchData.results.length);
+        if (!Array.isArray(searchData?.results) || searchData.has_more !== false || searchData.results.length > 1) {
+          sendResponse({ status: 'Error: Cannot identify a unique Notion page. Check for duplicate titles.' });
+          return;
+        }
 
         if (searchData.results.length > 0) {
           const existingPage = searchData.results[0];
@@ -817,21 +857,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           let startCursor = null;
 
           do {
-            let blocksResponse;
+            let blocksData;
             try {
-              blocksResponse = await fetchWithTimeout('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + startCursor : ''), {
+              const blocksResponse = await fetchProvider('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + startCursor : ''), {
                 headers: {
                   'Authorization': `Bearer ${token}`,
                   'Notion-Version': '2025-09-03'
                 }
               });
-              if (!blocksResponse.ok) throw new Error('Blocks fetch failed: ' + await blocksResponse.text());
-            } catch (fetchError) {
-              console.error('Blocks fetch failed');
-              sendResponse({ status: 'Error: Failed to fetch existing blocks - ' + fetchError.message });
+              blocksData = await blocksResponse.json();
+            } catch (error) {
+              sendResponse({ status: providerFailure('Error: Could not load blocks', error) });
               return;
             }
-            const blocksData = await blocksResponse.json();
             if (!blocksData.results) {
               console.warn('No results in blocks data, stopping pagination');
               break;
@@ -936,9 +974,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           for (let i = 0; i < newBlocksToAppend.length; i += 100) {
             const batch = newBlocksToAppend.slice(i, i + 100);
             console.log(`Appending batch ${Math.floor(i / 100) + 1} of ${Math.ceil(newBlocksToAppend.length / 100)} with ${batch.length} blocks`);
-            let appendResponse;
             try {
-              appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
+              await fetchProvider(`https://api.notion.com/v1/blocks/${pageId}/children`, {
                 method: 'PATCH',
                 headers: {
                   'Authorization': `Bearer ${token}`,
@@ -947,10 +984,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 },
                 body: JSON.stringify({ children: batch })
               });
-              if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
-            } catch (appendError) {
-              console.error('Append failed');
-              sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
+            } catch (error) {
+              sendResponse({ status: providerFailure('Error: Failed to append blocks', error) });
               return;
             }
           }
@@ -997,9 +1032,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           children: firstBatch
         };
 
-        let createResponse;
+        let createData;
         try {
-          createResponse = await fetchWithTimeout('https://api.notion.com/v1/pages', {
+          const createResponse = await fetchProvider('https://api.notion.com/v1/pages', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${token}`,
@@ -1008,24 +1043,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             },
             body: JSON.stringify(createPayload)
           });
-          if (!createResponse.ok) throw new Error('Create failed: ' + await createResponse.text());
-        } catch (createError) {
-          console.error('Create failed');
-          sendResponse({ status: 'Error: Failed to create page - ' + createError.message });
+          createData = await createResponse.json();
+          if (createData.object !== 'page') throw new Error('Invalid page response');
+        } catch (error) {
+          sendResponse({ status: providerFailure('Error: Failed to create page', error) });
           return;
-        }
-        const createData = await createResponse.json();
-        if (createData.object !== 'page') {
-          throw new Error('Failed to create page: ' + JSON.stringify(createData));
         }
 
         const pageId = createData.id;
         console.log('Page created, starting appends');
         for (let i = 1; i < batches.length; i++) {
           console.log(`Appending batch ${i + 1} of ${batches.length}`);
-          let appendResponse;
           try {
-            appendResponse = await fetchWithTimeout(`https://api.notion.com/v1/blocks/${pageId}/children`, {
+            await fetchProvider(`https://api.notion.com/v1/blocks/${pageId}/children`, {
               method: 'PATCH',
               headers: {
                 'Authorization': `Bearer ${token}`,
@@ -1034,10 +1064,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               },
               body: JSON.stringify({ children: batches[i] })
             });
-            if (!appendResponse.ok) throw new Error('Append failed: ' + await appendResponse.text());
-          } catch (appendError) {
-            console.error('Append failed');
-            sendResponse({ status: 'Error: Failed to append blocks - ' + appendError.message });
+          } catch (error) {
+            sendResponse({ status: providerFailure('Error: Failed to append blocks', error) });
             return;
           }
         }
@@ -1049,8 +1077,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           .catch(() => console.warn('[SRS] Failed to cache highlights'));
 
       } catch (error) {
-        console.error('Export failed');
-        sendResponse({ status: 'Error: ' + error.message });
+        sendResponse({ status: providerFailure('Error: Export failed', error) });
       }
     })();
     return true;
@@ -1066,6 +1093,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === 'srs_markReviewed') {
+    if (typeof message.highlightId !== 'string' || !message.highlightId ||
+        !['dismiss', 'star', 'forgot'].includes(message.reviewAction)) {
+      sendResponse({ error: 'Invalid review request' });
+      return false;
+    }
     markReviewed(message.highlightId, message.reviewAction).then(sendResponse).catch(err => sendResponse({ error: err.message }));
     return true;
   }
