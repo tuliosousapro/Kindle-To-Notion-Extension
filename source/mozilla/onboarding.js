@@ -280,11 +280,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // Validate and save settings, then redirect to main popup with guided tour
-  function validateAndSaveSettings() {
-    const token = tokenInput.value;
+  async function validateAndSaveSettings() {
+    const token = tokenInput.value.trim();
+    if (!token) {
+      showToast(window.I18n.getMessage("toastEnterToken"), 'error');
+      return;
+    }
     let databaseId = databaseIdInput.value.trim();
-    const titleProperty = titlePropertyInput.value;
-    const authorProperty = authorPropertyInput.value;
+    const titleProperty = titlePropertyInput.value.trim();
+    const authorProperty = authorPropertyInput.value.trim();
 
     // Database ID URL pattern extraction
     const urlPattern = /([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})/i;
@@ -311,34 +315,36 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    // Show testing state
+    const label = testConnectionBtn.textContent;
+    const controls = [testConnectionBtn, tokenInput, databaseIdInput, titlePropertyInput, authorPropertyInput, connectOAuthBtn, backToNotionBtn];
+    controls.forEach(control => { control.disabled = true; });
     testConnectionBtn.textContent = 'Testing Connection...';
-    testConnectionBtn.disabled = true;
 
-    // Simulate connection test (you could add real API validation here)
-    setTimeout(() => {
-      // Save settings to Chrome storage
-      chrome.storage.local.set({
-        token,
-        databaseId,
-        titleProperty,
-        authorProperty
-      }, () => {
-        // Mark onboarding as completed
-        chrome.storage.local.set({ onboardingCompleted: true }, () => {
-          // Show success and redirect to main popup (which will trigger guided tour)
-          testConnectionBtn.textContent = 'Setup Complete!';
-          testConnectionBtn.style.background = '#10b981';
-
-          showToast(window.I18n.getMessage("onboardingToastSettingsSaved"), 'success');
-
-          setTimeout(() => {
-            // Redirect to main popup - it will detect first-time user and show guided tour
-            window.location.href = 'popup.html';
-          }, 1500);
-        });
+    try {
+      // Check read access to the same data source used by the export worker.
+      const response = await fetch(`https://api.notion.com/v1/data_sources/${databaseId}`, {
+        headers: { Authorization: `Bearer ${token}`, 'Notion-Version': '2025-09-03' },
+        redirect: 'error',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10000)
       });
-    }, 2000);
+      if (!response.ok) throw new Error('Access check failed');
+      const source = await response.json();
+      if (source.object !== 'data_source' || source.id.replaceAll('-', '').toLowerCase() !== databaseId.replaceAll('-', '').toLowerCase()) {
+        throw new Error('Unexpected data source');
+      }
+      await chrome.storage.local.set({ token, databaseId, titleProperty, authorProperty, onboardingCompleted: true });
+    } catch {
+      controls.forEach(control => { control.disabled = false; });
+      testConnectionBtn.textContent = label;
+      showToast(window.I18n.getMessage("toastConnectionFailed"), 'error');
+      return;
+    }
+
+    testConnectionBtn.textContent = 'Setup Complete!';
+    testConnectionBtn.style.background = '#10b981';
+    showToast(window.I18n.getMessage("onboardingToastSettingsSaved"), 'success');
+    setTimeout(() => { window.location.href = 'popup.html'; }, 1500);
   }
 
   // Utility functions
