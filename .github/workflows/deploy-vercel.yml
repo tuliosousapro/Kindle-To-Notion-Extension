@@ -1,6 +1,12 @@
-name: Deploy OAuth proxy to Vercel
+# Vercel deploys from Git. This workflow never needs production credentials.
+name: Test OAuth proxy
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'oauth-proxy-server/**'
+      - '.github/workflows/deploy-vercel.yml'
   push:
     branches: [main]
     paths:
@@ -12,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,16 +34,3 @@ jobs:
           cache-dependency-path: oauth-proxy-server/package-lock.json
       - run: npm ci
       - run: npm test
-      - run: npm install --global vercel@69.8.0
-      - name: Pull Vercel project settings
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      - name: Build and deploy production proxy
-        run: |
-          vercel build --prod --token="$VERCEL_TOKEN"
-          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
