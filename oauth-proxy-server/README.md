@@ -61,13 +61,19 @@ The server will start on `http://localhost:3000`
 
 #### Option A: Vercel (Recommended - Free)
 
-1. Install Vercel CLI: `npm install -g vercel`
-2. Run: `vercel`
-3. Follow the prompts
-4. Set environment variables in Vercel dashboard:
-   - `NOTION_CLIENT_ID`
-   - `NOTION_CLIENT_SECRET`
-5. Configure and verify the OAuth rate limit described below.
+1. Connect the repository under **Vercel → Project Settings → Git** and set the production branch to `main`.
+2. Set the root directory to `oauth-proxy-server`, the framework to Express and the Node.js version to 24.x.
+3. Store `NOTION_CLIENT_ID` and `NOTION_CLIENT_SECRET` in Vercel's production environment. Keep them out of GitHub.
+4. Configure and verify the cache protection and rate limit below.
+
+Vercel builds the proxy directly from Git. The project's Ignored Build Step skips
+unrelated changes on `main`. The proxy's `vercel.json` limits automatic deployments
+to `main` and runs the proxy tests before the build can proceed.
+
+GitHub Actions runs **Test OAuth proxy** on relevant pull requests and pushes.
+Running it manually only runs tests. To retry a deployment, open **Deployments**
+in Vercel, check the commit and choose **Redeploy**. Verify that the production
+alias serves the expected commit and that `GET /health` returns HTTP 200.
 
 ##### OAuth cache protection on Vercel
 
