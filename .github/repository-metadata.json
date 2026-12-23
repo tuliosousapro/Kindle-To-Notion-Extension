@@ -1,6 +1,6 @@
 {
   "name": "Kindle To Notion Extension",
-  "version": "1.8.0",
+  "version": "1.10.2",
   "description": "Export Kindle highlights to Notion with automatic chapter grouping, Notion OAuth integration, and page references.",
   "author": "Túlio Sousa (tuliosousapro)",
   "license": "MIT",
@@ -25,5 +25,5 @@
     "Knowledge Management"
   ],
   "status": "Active",
-  "last_updated": "2026-04-02"
+  "last_updated": "2026-12-23"
 }
