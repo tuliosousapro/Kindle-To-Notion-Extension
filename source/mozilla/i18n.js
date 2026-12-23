@@ -73,7 +73,7 @@ window.I18n = {
     return new Promise((resolve) => {
       chrome.storage.local.get(['ui_language'], async (result) => {
         const lang = result.ui_language;
-        if (lang && lang !== 'browser_default') {
+        if (typeof lang === 'string' && /^[a-z]{2}(?:_[A-Z]{2})?$/.test(lang)) {
           try {
             // Fetch custom language from extension files
             const url = chrome.runtime.getURL(`_locales/${lang}/messages.json`);

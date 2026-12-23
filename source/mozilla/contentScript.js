@@ -390,7 +390,15 @@ function extractBookmarks() {
   return bookmarks;
 }
 
+// Both notebook scripts run in the same isolated world, in manifest order.
+function isPopupRequest(message, sender) {
+  return message && typeof message === 'object' && !Array.isArray(message) &&
+    sender?.id === chrome.runtime.id && (sender.frameId === undefined || sender.frameId === 0) &&
+    typeof sender.url === 'string' && sender.url.split(/[?#]/, 1)[0] === chrome.runtime.getURL('popup.html');
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!isPopupRequest(message, sender)) return false;
   if (message.action === 'export') {
     console.log("🚀 Export message received");
 

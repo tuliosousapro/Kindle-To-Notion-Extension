@@ -142,7 +142,9 @@ function parseNotebookHTML(html, bookInfo) {
 /**
  * Message listener for batch export requests
  */
+/* global isPopupRequest */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!isPopupRequest(message, sender)) return false;
   if (message.action === "batchScan") {
     const books = scanLibrary();
     sendResponse({ success: true, books });
@@ -150,6 +152,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.action === "batchExportItem") {
     const { url, bookInfo } = message;
+    if (typeof url !== 'string' || !bookInfo || typeof bookInfo.title !== 'string' ||
+        typeof bookInfo.author !== 'string' || typeof bookInfo.asin !== 'string' || !/^[A-Z0-9]{10}$/.test(bookInfo.asin) ||
+        url !== window.location.origin + window.location.pathname + '?asin=' + bookInfo.asin) {
+      sendResponse({ success: false, error: 'Invalid notebook request' });
+      return false;
+    }
     
     // 1. Fetch the book's notebook page
     let isTimedOut = false;

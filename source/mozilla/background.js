@@ -3,7 +3,7 @@ async function fetchWithTimeout(url, options = {}, timeout = 10000, readResponse
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, { ...options, redirect: 'error', signal: controller.signal });
     // Keep the deadline active while a caller consumes a response body.
     return readResponse ? await readResponse(response) : response;
   } catch (error) {
@@ -25,7 +25,7 @@ let customMessages = null;
 async function loadCustomI18n() {
   const result = await chrome.storage.local.get(['ui_language']);
   const lang = result.ui_language;
-  if (lang && lang !== 'browser_default') {
+  if (typeof lang === 'string' && /^[a-z]{2}(?:_[A-Z]{2})?$/.test(lang)) {
     try {
       const url = chrome.runtime.getURL(`_locales/${lang}/messages.json`);
       const response = await fetch(url);
@@ -68,7 +68,10 @@ function getBgMessage(key, substitutions) {
   return chrome.i18n.getMessage(key, substitutions);
 }
 
-// Ensure it loads early
+// Notebook content scripts communicate through the worker and need no stored credentials.
+chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })
+  .catch(() => console.error('Could not restrict extension storage access'));
+
 loadCustomI18n();
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -78,18 +81,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // ========================================
-import { OAUTH_CONFIG, getOAuthRedirectUri, generateRandomState, buildAuthorizationUrl } from './oauth-config.js';
+import { OAUTH_CONFIG, getOAuthRedirectUri, buildAuthorizationUrl } from './oauth-config.js';
 import { initSRS, cacheHighlights, handleReviewAlarm, getDailyReview, markReviewed, getStats, getStarred, updateSettings, clearVault, SRS_ALARM } from './backend/srs.js';
-
-// Load OAuth configuration from storage (allows overriding defaults)
-async function loadOAuthConfig() {
-  const result = await chrome.storage.local.get(['oauthClientId', 'oauthProxyUrl']);
-  if (result.oauthClientId) OAUTH_CONFIG.clientId = result.oauthClientId;
-  if (result.oauthProxyUrl) OAUTH_CONFIG.proxyServerUrl = result.oauthProxyUrl;
-}
-
-// Initialize OAuth config on startup
-loadOAuthConfig();
 
 // Initialize SRS daily review alarm
 initSRS();
@@ -128,13 +121,19 @@ function providerFailure(label, error) {
 }
 
 // Handle OAuth token exchange via proxy server
-async function exchangeCodeForToken(code, state, savedState) {
-  // Verify state matches (CSRF protection)
-  if (state !== savedState) {
-    throw new Error('OAuth state mismatch - possible CSRF attack');
+async function exchangeCodeForToken(redirectUrl, expectedState) {
+  const redirectUri = getOAuthRedirectUri();
+  if (typeof redirectUrl !== 'string' || !redirectUrl.startsWith(redirectUri + '?') || redirectUrl.includes('#')) {
+    throw new Error('Unexpected OAuth redirect');
   }
 
-  const redirectUri = getOAuthRedirectUri();
+  const params = new URL(redirectUrl).searchParams;
+  const codes = params.getAll('code');
+  const states = params.getAll('state');
+  if (params.has('error') || states.length !== 1 || states[0] !== expectedState ||
+      codes.length !== 1 || !isNonBlankString(codes[0]) || codes[0].length > 4096) {
+    throw new Error('Invalid OAuth callback');
+  }
 
   const response = await fetchProvider(`${OAUTH_CONFIG.proxyServerUrl}/oauth/token`, {
     method: 'POST',
@@ -142,14 +141,14 @@ async function exchangeCodeForToken(code, state, savedState) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      code: code,
+      code: codes[0],
       redirect_uri: redirectUri
     })
   });
 
   const data = await response.json();
 
-  if (!data.access_token) {
+  if (!isNonBlankString(data?.access_token) || /\s/.test(data.access_token)) {
     throw new Error('No access token received from proxy server');
   }
 
@@ -627,84 +626,63 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Handle OAuth initiation
   if (message.action === 'startOAuth') {
-    (async () => {
-      try {
-        // Validate OAuth configuration
-        if (!OAUTH_CONFIG.clientId || !OAUTH_CONFIG.proxyServerUrl) {
-          sendResponse({
-            success: false,
-            error: getBgMessage('bgErrorOAuthNotConfigured')
-          });
-          return;
-        }
-
-        // Build authorization URL
-        const { url, state } = buildAuthorizationUrl();
-
-        // Save state for verification
-        await chrome.storage.local.set({ oauth_state: state });
-
-        // Launch OAuth flow
-        chrome.identity.launchWebAuthFlow(
-          {
-            url: url,
-            interactive: true
-          },
-          async (redirectUrl) => {
-            if (chrome.runtime.lastError) {
-              sendResponse({
-                success: false,
-                error: providerFailure('Notion sign-in did not finish')
-              });
-              return;
-            }
-
-            try {
-              // Parse the redirect URL to extract code and state
-              const urlParams = new URL(redirectUrl);
-              const code = urlParams.searchParams.get('code');
-              const returnedState = urlParams.searchParams.get('state');
-
-              if (!code) {
-                throw new Error('No authorization code received');
-              }
-
-              // Get saved state
-              const { oauth_state } = await chrome.storage.local.get(['oauth_state']);
-
-              // Exchange code for token
-              const tokenData = await exchangeCodeForToken(code, returnedState, oauth_state);
-
-              // Save token and workspace info
-              await chrome.storage.local.set({
-                token: tokenData.access_token,
-                workspace_id: tokenData.workspace_id,
-                workspace_name: tokenData.workspace_name,
-                oauth_authenticated: true
-              });
-
-              // Clean up state
-              await chrome.storage.local.remove(['oauth_state']);
-
-              sendResponse({
-                success: true,
-                workspace_name: tokenData.workspace_name
-              });
-            } catch (error) {
-              sendResponse({
-                success: false,
-                error: providerFailure('Retry sign-in', error)
-              });
-            }
-          }
-        );
-      } catch (error) {
+    try {
+      // Validate OAuth configuration
+      if (!OAUTH_CONFIG.clientId || !OAUTH_CONFIG.proxyServerUrl) {
         sendResponse({
           success: false,
-          error: providerFailure('Could not start Notion sign-in', error)
+          error: getBgMessage('bgErrorOAuthNotConfigured')
         });
+        return;
       }
-    })();
+
+      // Keep the nonce in this callback's closure, separate from other sign-ins.
+      const { url, state } = buildAuthorizationUrl();
+
+      // Launch OAuth flow
+      chrome.identity.launchWebAuthFlow(
+        {
+          url: url,
+          interactive: true
+        },
+        async (redirectUrl) => {
+          if (chrome.runtime.lastError) {
+            sendResponse({
+              success: false,
+              error: providerFailure('Notion sign-in did not finish')
+            });
+            return;
+          }
+
+          try {
+            const tokenData = await exchangeCodeForToken(redirectUrl, state);
+
+            // Save token and workspace info
+            await chrome.storage.local.set({
+              token: tokenData.access_token,
+              workspace_id: tokenData.workspace_id,
+              workspace_name: tokenData.workspace_name,
+              oauth_authenticated: true
+            });
+
+            sendResponse({
+              success: true,
+              workspace_name: tokenData.workspace_name
+            });
+          } catch (error) {
+            sendResponse({
+              success: false,
+              error: providerFailure('Retry sign-in', error)
+            });
+          }
+        }
+      );
+    } catch (error) {
+      sendResponse({
+        success: false,
+        error: providerFailure('Could not start Notion sign-in', error)
+      });
+    }
     return true; // Keep message channel open for async response
   }
 

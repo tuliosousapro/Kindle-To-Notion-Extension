@@ -422,8 +422,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // Update status on message
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg.action === 'progress') {
+  chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (sender?.id === chrome.runtime.id && !sender.tab &&
+        msg?.action === 'progress' && typeof msg.status === 'string') {
       spinnerText.textContent = msg.status;
     }
   });

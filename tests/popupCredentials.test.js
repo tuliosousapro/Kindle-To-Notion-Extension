@@ -17,6 +17,7 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s popup credentials', browser => 
       remove: (keys, reply) => { keys.forEach(key => delete stored[key]); reply(); },
     };
     const runtime = {
+      id: 'extension',
       getURL: file => file,
       onMessage: { addListener: jest.fn() },
       sendMessage({ action }, reply) {
@@ -38,10 +39,20 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s popup credentials', browser => 
       fetch: async () => ({ json: async () => ({ version: 'test' }) }),
     });
     await ready();
-    return { stored, local, create };
+    return { stored, local, create, receive: runtime.onMessage.addListener.mock.calls[0][0] };
   }
 
   afterEach(() => jest.restoreAllMocks());
+
+  test('only displays progress text from the extension background', async () => {
+    const { receive } = await openPopup();
+    const text = document.querySelector('.spinner-text');
+    receive({ action: 'progress', status: 'Reading' }, { id: 'extension' });
+    receive({ action: 'progress', status: 'Other' }, { id: 'other' });
+    receive({ action: 'progress', status: 'Tab' }, { id: 'extension', tab: { id: 1 } });
+    receive({ action: 'progress', status: {} }, { id: 'extension' });
+    expect(text.textContent).toBe('Reading');
+  });
 
   test('navigation accepts only configured regions, including after storage changes', async () => {
     const { stored, create } = await openPopup({ kindleRegion: 'https://example.org/notebook' });

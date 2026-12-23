@@ -98,9 +98,11 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
     });
     const originalChrome = globalThis.chrome;
     t.after(() => { globalThis.chrome = originalChrome; });
+    const restrictStorage = t.mock.fn(async () => {});
     globalThis.chrome = {
       storage: {
         local: {
+          ...(browser === 'mozilla' ? {} : { setAccessLevel: restrictStorage }),
           get: async () => { storageActivity.reads++; return stored; },
           set: async values => {
             storageActivity.writes++;
@@ -126,7 +128,7 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       alarms: { get: async () => ({}), onAlarm: { addListener: noop } },
       notifications: { onClicked: { addListener: noop } },
     };
-    stored = {};
+    stored = { oauthClientId: 'untrusted', oauthProxyUrl: 'https://example.org' };
     await import(new URL(`${browser}/background.js`, sourceRoot));
     t.beforeEach(() => {
       stored = { token: `${privateText}_TOKEN`, databaseId: databaseId.replaceAll('-', ''), titleProperty: 'Title', authorProperty: 'Author' };
@@ -545,6 +547,67 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
         });
       }
     }
+
+    if (browser !== 'mozilla') {
+      await t.test('limits local storage to trusted extension contexts', () => {
+        assert.deepEqual(restrictStorage.mock.calls[0]?.arguments, [{ accessLevel: 'TRUSTED_CONTEXTS' }]);
+      });
+    }
+
+    const callbackUrl = `https://${extensionId}.chromiumapp.org/oauth`;
+    for (const [label, redirect] of [
+      ['wrong origin', state => `https://example.com/oauth?state=${state}&code=x`],
+      ['wrong path', state => `${callbackUrl}/other?state=${state}&code=x`],
+      ['missing state', () => `${callbackUrl}?code=x`],
+      ['duplicate state', state => `${callbackUrl}?state=${state}&state=y&code=x`],
+      ['duplicate code', state => `${callbackUrl}?state=${state}&code=x&code=y`],
+      ['blank code', state => `${callbackUrl}?state=${state}&code=%20`],
+      ['oversized code', state => `${callbackUrl}?state=${state}&code=${'x'.repeat(4097)}`],
+      ['error with code', state => `${callbackUrl}?state=${state}&code=x&error=denied`],
+      ['fragment', state => `${callbackUrl}?state=${state}&code=x#other`],
+      ['state from storage', () => `${callbackUrl}?state=untrusted&code=x`],
+    ]) {
+      await t.test(`rejects OAuth callback with ${label} before exchange`, async t => {
+        t.mock.method(chrome.identity, 'launchWebAuthFlow', ({ url }, callback) => {
+          const state = new URL(url).searchParams.get('state');
+          if (label === 'state from storage') stored.oauth_state = 'untrusted';
+          callback(redirect(state));
+        });
+        const previous = stored.token;
+        const result = await send({ action: 'startOAuth' }, popup);
+        assert.equal(result.success, false);
+        assert.equal(requests.length, 0);
+        assert.equal(stored.token, previous);
+      });
+    }
+
+    await t.test('uses packaged settings and isolates concurrent sign-ins', async t => {
+      const attempts = [];
+      t.mock.method(chrome.identity, 'launchWebAuthFlow', ({ url }, callback) => {
+        const params = new URL(url).searchParams;
+        assert.notEqual(params.get('client_id'), 'untrusted');
+        attempts.push({ state: params.get('state'), callback });
+      });
+      const first = send({ action: 'startOAuth' }, popup);
+      const second = send({ action: 'startOAuth' }, popup);
+      await setImmediate();
+      assert.equal(stored.oauth_state, undefined);
+      assert.notEqual(attempts[0].state, attempts[1].state);
+      attempts[0].callback(`${callbackUrl}?state=${attempts[1].state}&code=x`);
+      assert.equal((await first).success, false);
+      attempts[1].callback(`${callbackUrl}?state=${attempts[1].state}&code=y`);
+      assert.equal((await second).success, true);
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].url, 'https://kindle2notion-drab.vercel.app/oauth/token');
+      assert.equal(requests[0].redirect, 'error');
+    });
+
+    await t.test('keeps the previous token on malformed exchange results', async t => {
+      t.mock.method(globalThis, 'fetch', async () => Response.json({ access_token: {} }));
+      const previous = stored.token;
+      assert.equal((await send({ action: 'startOAuth' }, popup)).success, false);
+      assert.equal(stored.token, previous);
+    });
 
     await t.test('keeps browser sign-in errors out of replies and logs', async t => {
       t.mock.method(chrome.identity, 'launchWebAuthFlow', (options, callback) => {

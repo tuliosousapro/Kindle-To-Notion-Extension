@@ -34,12 +34,15 @@ const notebook = `
 describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser => {
   let logs;
   let chrome;
+  const popup = { id: 'extension', url: 'chrome-extension://extension/popup.html' };
 
   beforeEach(() => {
     document.body.innerHTML = notebook;
     logs = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
     chrome = {
       runtime: {
+        id: popup.id,
+        getURL: path => 'chrome-extension://extension/' + path,
         onMessage: { addListener: jest.fn() },
         sendMessage: jest.fn((message, callback) => callback({ status: 'Export complete' })),
       },
@@ -51,8 +54,8 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
     jest.useRealTimers();
   });
 
-  function loadScript(filename) {
-    const context = vm.createContext({
+  function loadScript(filename, context) {
+    context ??= vm.createContext({
       document, DOMParser, URL, URLSearchParams, setTimeout, clearTimeout,
       window: { location: new URL(`https://read.amazon.com/notebook?asin=${privateValues.asin}`) },
       chrome, console: logs,
@@ -76,11 +79,32 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
     }
   }
 
+  test('only accepts notebook actions from the extension popup', () => {
+    loadScript('batchExport.js', loadScript('contentScript.js'));
+    const [[single], [batch]] = chrome.runtime.onMessage.addListener.mock.calls;
+    const reply = jest.fn();
+    for (const sender of [{}, { ...popup, id: 'other' }, { ...popup, frameId: 1 }, { ...popup, url: 'https://example.org/popup.html' }]) {
+      expect(single({ action: 'export' }, sender, reply)).toBe(false);
+      expect(batch({ action: 'batchScan' }, sender, reply)).toBe(false);
+    }
+    expect(reply).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+    batch({ action: 'batchScan' }, popup, reply);
+    expect(reply).toHaveBeenCalledWith({ success: true, books: [] });
+    const bookInfo = { title: 'Book', author: 'Author', asin: privateValues.asin };
+    const item = { action: 'batchExportItem', bookInfo, url: 'https://example.org/' };
+    expect(batch(item, popup, reply)).toBe(false);
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+    item.url = 'https://read.amazon.com/notebook?asin=' + bookInfo.asin;
+    expect(batch(item, popup, reply)).toBe(true);
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'fetchChapterData', url: item.url }, expect.any(Function));
+  });
+
   test('exports full notebook data without logging it', () => {
     loadScript('contentScript.js');
     const handler = chrome.runtime.onMessage.addListener.mock.calls[0][0];
     const reply = jest.fn();
-    expect(handler({ action: 'export' }, {}, reply)).toBe(true);
+    expect(handler({ action: 'export' }, popup, reply)).toBe(true);
     const { data } = chrome.runtime.sendMessage.mock.calls[0][0];
     expect(data).toMatchObject({
       title: privateValues.title, author: privateValues.author,
@@ -110,7 +134,7 @@ describe.each(['chrome', 'edge', 'mozilla'])('%s export diagnostics', browser =>
     });
     loadScript('contentScript.js');
     const reply = jest.fn();
-    chrome.runtime.onMessage.addListener.mock.calls[0][0]({ action: 'export' }, {}, reply);
+    chrome.runtime.onMessage.addListener.mock.calls[0][0]({ action: 'export' }, popup, reply);
     expect(reply).toHaveBeenCalledWith({ status: transportError ? 'Error: Failed to send data to background' : `Error: ${privateValues.error}` });
     expectPrivateLogs();
   });
