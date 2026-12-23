@@ -22,14 +22,12 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
-      CLIENT_ID: ${{ secrets.CHROME_WEB_STORE_CLIENT_ID }}
-      CLIENT_SECRET: ${{ secrets.CHROME_WEB_STORE_CLIENT_SECRET }}
-      REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
       PUBLISH: ${{ github.event_name == 'push' || inputs.publish == true }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Validate extension version
         shell: bash
@@ -47,6 +45,11 @@ jobs:
           echo "Deploying Chrome extension version $version"
 
       - name: Validate Web Store credentials
+        env:
+          EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
+          CLIENT_ID: ${{ secrets.CHROME_WEB_STORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CHROME_WEB_STORE_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -67,6 +70,10 @@ jobs:
 
       - name: Get Google access token
         id: token
+        env:
+          CLIENT_ID: ${{ secrets.CHROME_WEB_STORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CHROME_WEB_STORE_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -83,22 +90,28 @@ jobs:
           echo "access_token=$access_token" >> "$GITHUB_OUTPUT"
 
       - name: Upload extension
+        env:
+          EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
+          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
         shell: bash
         run: |
           set -euo pipefail
           curl --fail-with-body --silent --show-error \
             -X PUT "https://www.googleapis.com/upload/chromewebstore/v1.1/items/$EXTENSION_ID" \
-            -H "Authorization: Bearer ${{ steps.token.outputs.access_token }}" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
             -H 'Content-Type: application/zip' \
             --data-binary @dist/chrome-extension.zip
 
       - name: Publish extension
         if: env.PUBLISH == 'true'
+        env:
+          EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
+          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
         shell: bash
         run: |
           set -euo pipefail
           curl --fail-with-body --silent --show-error \
             -X POST "https://www.googleapis.com/chromewebstore/v1.1/items/$EXTENSION_ID/publish" \
-            -H "Authorization: Bearer ${{ steps.token.outputs.access_token }}" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
             -H 'Content-Type: application/json' \
             -d '{}'
