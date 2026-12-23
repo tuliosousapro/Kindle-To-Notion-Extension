@@ -262,7 +262,7 @@ existing response fields. OAuth responses, including timeouts, use
 ```json
 {
   "code": "authorization_code_from_notion",
-  "redirect_uri": "https://extension_id.chromiumapp.org/oauth"
+  "redirect_uri": "https://camgnmkmolfidaefoidblkkloimnmalo.chromiumapp.org/oauth"
 }
 ```
 
@@ -286,7 +286,13 @@ existing response fields. OAuth responses, including timeouts, use
 3. **Keep dependencies updated** - Run `npm audit` regularly
 4. **Monitor server logs** - Check for suspicious activity
 5. **Rate limiting** - Apply and verify the Vercel Firewall rule above for Vercel deployments; other hosts need an equivalent shared ingress control
-6. **CORS configuration** - The server only accepts requests from browser extensions by default
+6. **Browser origins** - By default the proxy allows the published Chrome
+   origin `chrome-extension://camgnmkmolfidaefoidblkkloimnmalo`. Set
+   `ALLOWED_ORIGINS` to a comma-separated list of additional exact trusted
+   origins only when needed. Do not include paths or trailing slashes.
+   This does not register new OAuth redirect URIs. Requests without an
+   Origin header still require a valid authorization code and registered
+   redirect. CORS alone cannot authenticate a caller.
 
 ## Testing
 
@@ -319,7 +325,7 @@ curl -X POST http://localhost:3000/oauth/token \
   -H "Content-Type: application/json" \
   -d '{
     "code": "test_code",
-    "redirect_uri": "https://test.chromiumapp.org/oauth"
+    "redirect_uri": "https://camgnmkmolfidaefoidblkkloimnmalo.chromiumapp.org/oauth"
   }'
 ```
 
@@ -330,11 +336,10 @@ curl -X POST http://localhost:3000/oauth/token \
 - Make sure your `.env` file exists and contains valid values
 - Check that you're running the server from the correct directory
 
-### Error: "Not allowed by CORS"
+### HTTP 403 during browser sign-in or preflight
 
-- This is expected for non-extension origins
-- Extensions are automatically allowed
-- For testing from localhost, add it to `ALLOWED_ORIGINS`
+- Check the browser's Origin against the published extension ID and any configured origins.
+- For local testing, explicitly add the development origin to the local `ALLOWED_ORIGINS` only.
 
 ### Error: "token_exchange_failed"
 

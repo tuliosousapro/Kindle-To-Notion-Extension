@@ -46,7 +46,10 @@ const PORT = process.env.PORT || 3000;
 // Environment variables - MUST be set
 const NOTION_CLIENT_ID = process.env.NOTION_CLIENT_ID;
 const NOTION_CLIENT_SECRET = process.env.NOTION_CLIENT_SECRET;
-const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS?.split(',') || [];
+const ALLOWED_ORIGINS = new Set([
+  'chrome-extension://camgnmkmolfidaefoidblkkloimnmalo',
+  ...(process.env.ALLOWED_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean),
+]);
 
 // Validate environment variables
 if (!NOTION_CLIENT_ID || !NOTION_CLIENT_SECRET) {
@@ -60,22 +63,14 @@ app.use('/oauth', (req, res, next) => {
   next();
 });
 
-// CORS configuration - only allow requests from your extension
+// CORS limits browser access. Notion still has to validate the grant.
 app.use(cors({
-  origin: function (origin, callback) {
-    // Allow Chrome extension origins
-    if (!origin || origin.startsWith('chrome-extension://') || origin.startsWith('moz-extension://')) {
-      callback(null, true);
+  origin(origin, callback) {
+    if (origin === undefined || (origin !== 'null' && ALLOWED_ORIGINS.has(origin))) {
+      return callback(null, true);
     }
-    // Allow configured origins (for development/testing)
-    else if (ALLOWED_ORIGINS.includes(origin)) {
-      callback(null, true);
-    }
-    else {
-      callback(new Error('Not allowed by CORS'));
-    }
+    callback(Object.assign(new Error('Origin denied'), { status: 403 }));
   },
-  credentials: true
 }));
 
 // Bound requests to this process. Vercel's Firewall supplies the shared edge limit.
@@ -137,6 +132,7 @@ app.post('/oauth/token', tokenLimiter, express.json(), async (req, res) => {
     timeoutId = setTimeout(() => controller.abort(), 8000);
     const tokenResponse = await fetch('https://api.notion.com/v1/oauth/token', {
       signal: controller.signal,
+      redirect: 'error',
       method: 'POST',
       headers: {
         'Authorization': `Basic ${Buffer.from(`${NOTION_CLIENT_ID}:${NOTION_CLIENT_SECRET}`).toString('base64')}`,
@@ -160,6 +156,12 @@ app.post('/oauth/token', tokenLimiter, express.json(), async (req, res) => {
     }
 
     const tokenData = await tokenResponse.json();
+    if (typeof tokenData?.access_token !== 'string' || !tokenData.access_token || /\s/.test(tokenData.access_token)) {
+      return res.status(502).json({
+        error: 'token_exchange_failed',
+        error_description: 'Invalid token response'
+      });
+    }
 
     console.log('✅ Token exchange successful');
 
@@ -212,8 +214,6 @@ app.use((err, req, res, next) => {
 const server = app.listen(PORT, () => {
   console.log('🚀 Notion OAuth Proxy Server started');
   console.log(`   Port: ${server.address().port}`);
-  console.log(`   Client ID: ${NOTION_CLIENT_ID}`);
-  console.log(`   Allowed Origins: ${ALLOWED_ORIGINS.join(', ') || 'Chrome/Firefox extensions only'}`);
   console.log('\n📝 Endpoints:');
   console.log(`   GET  /health         - Health check`);
   console.log(`   POST /oauth/token    - Token exchange`);

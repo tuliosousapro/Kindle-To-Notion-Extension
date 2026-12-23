@@ -27,8 +27,10 @@ test('OAuth proxy endpoints', { timeout: 10_000 }, async (t) => {
       assert.equal(url, 'https://api.notion.com/v1/oauth/token');
       const payload = JSON.parse(options.body);
       assert.equal(payload.grant_type, 'authorization_code');
+      if (payload.code === 'test-malformed-token') return Response.json({ access_token: {} });
       if (payload.code === 'test-upstream-failure') throw new Error('private-test-error');
       if (payload.code === 'test-deadline-cleanup') {
+        assert.equal(options.redirect, 'error');
         assert.equal(deadlines.size, 1, 'Only the current exchange deadline may remain');
         assert.ok(options.signal instanceof AbortSignal);
       }
@@ -60,6 +62,7 @@ test('OAuth proxy endpoints', { timeout: 10_000 }, async (t) => {
     env: {
       ...process.env,
       PORT: '0',
+      ALLOWED_ORIGINS: ' https://test.example ,http://localhost:3000',
       NOTION_CLIENT_ID: 'health-test-client',
       NOTION_CLIENT_SECRET: 'health-test-placeholder',
     },
@@ -133,6 +136,41 @@ test('OAuth proxy endpoints', { timeout: 10_000 }, async (t) => {
     code: 'test-authorization-code',
     redirect_uri: 'https://camgnmkmolfidaefoidblkkloimnmalo.chromiumapp.org/oauth',
   };
+  const extensionOrigin = 'chrome-extension://camgnmkmolfidaefoidblkkloimnmalo';
+  for (const origin of [extensionOrigin, 'https://test.example', 'http://localhost:3000']) {
+    await t.test('accepts exact browser origin ' + origin, async () => {
+      const response = await fetch(baseUrl + '/oauth/token', {
+        method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(validRequest),
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('access-control-allow-origin'), origin);
+      await response.body.cancel();
+    });
+  }
+  for (const origin of ['null', 'https://other.example', extensionOrigin + '.other', 'moz-extension://other']) {
+    await t.test('denies unlisted browser origin ' + origin, async () => {
+      for (const method of ['OPTIONS', 'POST']) {
+        const response = await fetch(baseUrl + '/oauth/token', {
+          method, headers: { Origin: origin, 'Content-Type': 'application/json' },
+          body: method === 'POST' ? JSON.stringify(validRequest) : undefined,
+        });
+        assert.equal(response.status, 403);
+        assert.equal(response.headers.get('access-control-allow-origin'), null);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        await response.body.cancel();
+      }
+    });
+  }
+  await t.test('rejects invalid provider credentials', async () => {
+    const response = await fetch(baseUrl + '/oauth/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...validRequest, code: 'test-malformed-token' }),
+    });
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).error, 'token_exchange_failed');
+  });
+
   for (const stage of ['headers', 'body']) {
     await t.test(`aborts stalled upstream ${stage} with a generic HTTP 504`, async () => {
       const response = await fetch(baseUrl + '/oauth/token', {
@@ -335,7 +373,7 @@ test('OAuth proxy endpoints', { timeout: 10_000 }, async (t) => {
     const preflight = await fetch(baseUrl + '/oauth/token', {
       method: 'OPTIONS',
       headers: {
-        Origin: 'chrome-extension://test-extension',
+        Origin: extensionOrigin,
         'Access-Control-Request-Method': 'POST',
       },
     });
