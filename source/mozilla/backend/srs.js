@@ -203,6 +203,10 @@ export async function cacheHighlights({ title, author, highlights, notionPageId 
     return newCount;
 }
 
+function isValidDailyCount(count) {
+    return Number.isSafeInteger(count) && count > 0;
+}
+
 /**
  * Get today's review queue. Generates a new queue when the date rolls over.
  *
@@ -210,9 +214,12 @@ export async function cacheHighlights({ title, author, highlights, notionPageId 
  * @returns {Array} Highlight entries for today's review
  */
 export async function getDailyReview(count) {
+    if (count !== undefined && !isValidDailyCount(count)) throw new Error('Invalid review count');
+
     const vault = await loadVault();
     const today = new Date().toISOString().split('T')[0];
-    const dailyCount = count || vault.settings.dailyCount;
+    const savedCount = vault.settings.dailyCount;
+    const dailyCount = count ?? (isValidDailyCount(savedCount) ? savedCount : DEFAULT_DAILY_COUNT);
     const allHighlights = Object.values(vault.highlights);
 
     if (allHighlights.length === 0) return [];
@@ -220,6 +227,7 @@ export async function getDailyReview(count) {
     // Return cached queue if same day and still has items
     if (vault.todayDate === today && vault.todayQueue.length > 0) {
         return vault.todayQueue
+            .filter(id => typeof id === 'string' && Object.hasOwn(vault.highlights, id))
             .map(id => vault.highlights[id])
             .filter(Boolean);
     }
@@ -246,6 +254,7 @@ export async function getDailyReview(count) {
  */
 export async function markReviewed(highlightId, action = 'dismiss') {
     const vault = await loadVault();
+    if (!Object.hasOwn(vault.highlights, highlightId)) return null;
     const highlight = vault.highlights[highlightId];
     if (!highlight) return null;
 
@@ -336,6 +345,14 @@ export async function getStarred() {
  * Update SRS settings (dailyCount, notificationsEnabled).
  */
 export async function updateSettings(newSettings) {
+    const keys = newSettings && typeof newSettings === 'object' && !Array.isArray(newSettings)
+        ? Object.keys(newSettings) : [];
+    const valid = keys.every(key => {
+        if (key === 'dailyCount') return isValidDailyCount(newSettings.dailyCount);
+        return key === 'notificationsEnabled' && typeof newSettings.notificationsEnabled === 'boolean';
+    });
+    if (!keys.length || !valid) throw new Error('Invalid review settings');
+
     const vault = await loadVault();
     vault.settings = { ...vault.settings, ...newSettings };
     await saveVault(vault);

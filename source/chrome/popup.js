@@ -31,6 +31,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const titlePropertyInput = document.getElementById('titleProperty');
   const authorPropertyInput = document.getElementById('authorProperty');
   const kindleRegionInput = document.getElementById('kindleRegion');
+  const supportedUrls = Array.from(kindleRegionInput.options, option => option.value);
+  const validatedRegion = value => supportedUrls.includes(value) ? value : 'https://read.amazon.com/notebook';
   const uiLanguageInput = document.getElementById('uiLanguage');
   const saveButton = document.getElementById('save');
   const exportButton = document.getElementById('export');
@@ -52,11 +54,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Load saved settings
   chrome.storage.local.get(['token', 'databaseId', 'titleProperty', 'authorProperty', 'kindleRegion', 'ui_language', 'oauth_authenticated', 'workspace_name'], (result) => {
-    tokenInput.value = result.token || '';
     databaseIdInput.value = result.databaseId || '';
     titlePropertyInput.value = result.titleProperty || 'Book Title';
     authorPropertyInput.value = result.authorProperty || 'Author';
-    kindleRegionInput.value = result.kindleRegion || 'https://read.amazon.com/notebook';
+    kindleRegionInput.value = validatedRegion(result.kindleRegion);
     if (uiLanguageInput) uiLanguageInput.value = result.ui_language || 'browser_default';
 
     // Update status indicators
@@ -75,6 +76,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         fetchAndDisplayDatabases(result.databaseId);
       }
     } else {
+      tokenInput.value = result.token || '';
       updateOAuthUI(false);
     }
   });
@@ -136,6 +138,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function updateOAuthUI(isAuthenticated, workspaceName = '') {
     if (isAuthenticated) {
+      tokenInput.value = '';
       connectButton.classList.add('hidden');
       connectedBadge.classList.remove('hidden');
       connectedWorkspaceName.textContent = `Connected to ${workspaceName}`;
@@ -282,7 +285,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Navigate to highlights
   navigateButton.addEventListener('click', () => {
     chrome.storage.local.get(['kindleRegion'], (result) => {
-      const region = result.kindleRegion || 'https://read.amazon.com/notebook';
+      const region = validatedRegion(result.kindleRegion);
       chrome.tabs.create({ url: region });
       showToast(window.I18n.getMessage("toastNavigating"));
     });
@@ -291,7 +294,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Navigate to Kindle Library
   document.getElementById('navigateLibrary').addEventListener('click', () => {
     chrome.storage.local.get(['kindleRegion'], (result) => {
-      const region = result.kindleRegion || 'https://read.amazon.com/notebook';
+      const region = validatedRegion(result.kindleRegion);
       const libraryUrl = region.replace('/notebook', '/kindle-library');
       chrome.tabs.create({ url: libraryUrl });
       showToast(window.I18n.getMessage("toastNavigatingLibrary") || "Opening Kindle Library...");
@@ -334,8 +337,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    // Save settings
-    chrome.storage.local.set({ token, databaseId, titleProperty, authorProperty, kindleRegion, ui_language }, async () => {
+    // Leave the worker's OAuth token untouched unless the user supplies a manual replacement.
+    const settings = { databaseId, titleProperty, authorProperty, kindleRegion, ui_language };
+    if (token && !manualTokenGroup.classList.contains('hidden')) settings.token = token;
+    chrome.storage.local.set(settings, async () => {
       notionStatusDot.classList.add('connected');
 
       // Re-apply translations immediately if language changed
@@ -358,7 +363,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      const supportedUrls = Array.from(document.querySelectorAll('#kindleRegion option')).map(opt => opt.value);
       const onSupportedPage = supportedUrls.some(url => tab.url.startsWith(url));
 
       if (onSupportedPage) {
@@ -418,8 +422,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // Update status on message
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg.action === 'progress') {
+  chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (sender?.id === chrome.runtime.id && !sender.tab &&
+        msg?.action === 'progress' && typeof msg.status === 'string') {
       spinnerText.textContent = msg.status;
     }
   });
