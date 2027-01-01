@@ -30,13 +30,11 @@
     "jest": "^30.5.1",
     "jest-environment-jsdom": "^30.5.2",
     "jsdom": "^31.3.0",
-    "turbo": "^2.11.17"
+    "turbo": "^2.11.19"
   },
   "overrides": {
     "glob": "15.0.21",
     "minimatch": "11.0.33",
-    "js-yaml": "3.15.3",
-    "ws": "8.23.4",
     "jsdom": "$jsdom",
     "parse5": "8.1.1"
   }
