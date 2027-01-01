@@ -19,6 +19,7 @@ function parseChangelog(markdown: string): ChangelogEntry[] {
   
   // Custom titles matching the old hardcoded ones for flavor
   const titleMap: Record<string, string> = {
+    "1.10.3": "Safer exports and a newer proxy runtime",
     "1.10.2": "Safer Notion sign-in and connection checks",
     "1.8.0": "The Global Sync Update",
     "1.7.2": "Stability & Performance",

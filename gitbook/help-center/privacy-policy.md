@@ -5,7 +5,7 @@ icon: fingerprint
 
 # Privacy Policy
 
-**Last Updated: October 15, 2025**
+**Last Updated: January 1, 2027**
 
 This Privacy Policy outlines how the Kindle2Notion Extension ("we," "us," or "our") collects, uses, protects, and shares your data. Our goal is to ensure transparency and safeguard your privacy while enabling the extension’s functionality.
 
@@ -15,9 +15,9 @@ This Privacy Policy outlines how the Kindle2Notion Extension ("we," "us," or "ou
 
 We collect only what’s necessary to export your Kindle highlights and notes to Notion:
 
-* **Kindle Highlights and Notes**: Text, book titles, authors, and cover image URLs from `https://ler.amazon.com.br/notebook` and `https://read.amazon.com/notebook`. Used to transfer your data to Notion.
+* **Kindle Highlights and Notes**: Text, book titles, authors, and cover image URLs from supported Kindle notebook pages. Used to transfer your data to Notion and, after a successful export, to keep a local review copy.
 * **Notion Integration Data**: Your Notion API token and database ID, provided by you. Needed to connect and send data to your Notion account.
-* **Technical Data**: Browser version, IP address, and error logs. Help us improve the extension and fix issues.
+* **Technical Data**: The OAuth proxy may record standard host request logs such as IP address and timestamps. The extension itself does not send analytics.
 
 We don’t collect personal info (e.g., name or email) unless you share it for support.
 
@@ -50,9 +50,9 @@ No other parties get your data—no analytics, no marketers.
 
 We protect your data with:
 
-* **HTTPS**: Secure data transmission to Notion.
-* **Local Storage**: Notion API token and database ID stored encrypted in Chrome’s local storage.
-* **In-Memory Processing**: Kindle data is processed during export and not saved.
+* **HTTPS**: Secure data transmission to Notion, Amazon, and the OAuth proxy.
+* **Local Storage**: Notion API token, database ID, and a local review vault of exported highlights are stored in the browser extension’s local storage. That storage is isolated to the extension and is not separately encrypted by the extension.
+* **Limited Retention in Memory**: Kindle pages are parsed during export. A copy of exported highlights is kept locally for daily review until you clear it or uninstall the extension.
 
 No system is 100% secure, but we take every reasonable step to keep your data safe.
 
@@ -60,12 +60,9 @@ No system is 100% secure, but we take every reasonable step to keep your data sa
 
 ### 5. Web Browsing Activity
 
-We access your browsing **only** on:
+We access Kindle notebook pages on the supported Amazon reading domains, Amazon product pages when a cover image is needed, Notion’s API, and the OAuth proxy used for Notion sign-in.
 
-* `https://ler.amazon.com.br/notebook`
-* `https://read.amazon.com/notebook`
-
-This is necessary to retrieve your highlights and notes. No other sites are monitored.
+This is necessary to retrieve your highlights and notes and complete export or login. No other sites are monitored.
 
 ***
 
@@ -85,8 +82,8 @@ See “Contact Us” below for details.
 
 We keep data only as long as needed:
 
-* **Kindle Data**: Deleted after export (no storage).
-* **Technical Logs**: Kept for 30 days, then erased (anonymized unless tied to support).
+* **Kindle Data**: Export payloads are not kept on a project server. Successfully exported highlights remain in the extension’s local review vault until you clear them or uninstall the extension.
+* **Technical Logs**: OAuth proxy host logs follow the hosting provider’s retention. The extension does not keep a remote log of your reading data.
 * **Support Info**: Removed after resolution or upon request.
 
 ***

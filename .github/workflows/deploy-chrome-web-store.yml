@@ -68,9 +68,9 @@ jobs:
           (cd source/chrome && zip -qr "../../dist/chrome-extension.zip" . -x '*.DS_Store')
           unzip -tq dist/chrome-extension.zip
 
-      - name: Get Google access token
-        id: token
+      - name: Upload and optionally publish extension
         env:
+          EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
           CLIENT_ID: ${{ secrets.CHROME_WEB_STORE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CHROME_WEB_STORE_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
@@ -87,31 +87,15 @@ jobs:
           access_token=$(jq -r '.access_token // empty' <<<"$response")
           [[ -n "$access_token" ]] || { echo 'Google did not return an access token' >&2; exit 1; }
           echo "::add-mask::$access_token"
-          echo "access_token=$access_token" >> "$GITHUB_OUTPUT"
-
-      - name: Upload extension
-        env:
-          EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
-          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
-        shell: bash
-        run: |
-          set -euo pipefail
           curl --fail-with-body --silent --show-error \
             -X PUT "https://www.googleapis.com/upload/chromewebstore/v1.1/items/$EXTENSION_ID" \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H "Authorization: Bearer $access_token" \
             -H 'Content-Type: application/zip' \
             --data-binary @dist/chrome-extension.zip
-
-      - name: Publish extension
-        if: env.PUBLISH == 'true'
-        env:
-          EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
-          ACCESS_TOKEN: ${{ steps.token.outputs.access_token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail-with-body --silent --show-error \
-            -X POST "https://www.googleapis.com/chromewebstore/v1.1/items/$EXTENSION_ID/publish" \
-            -H "Authorization: Bearer $ACCESS_TOKEN" \
-            -H 'Content-Type: application/json' \
-            -d '{}'
+          if [[ "${PUBLISH}" == "true" ]]; then
+            curl --fail-with-body --silent --show-error \
+              -X POST "https://www.googleapis.com/chromewebstore/v1.1/items/$EXTENSION_ID/publish" \
+              -H "Authorization: Bearer $access_token" \
+              -H 'Content-Type: application/json' \
+              -d '{}'
+          fi

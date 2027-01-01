@@ -154,7 +154,7 @@ source/
 
 ## Project Status
 
-**Current version:** v1.10.2
+**Current version:** v1.10.3
 
 | Milestone | Status |
 |---|---|

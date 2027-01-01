@@ -15,6 +15,8 @@ registerHooks({
 const privateText = 'PRIVATE_READING_DATA';
 const asin = 'B0PRIVACY1';
 const databaseId = '12345678-1234-1234-1234-123456789abc';
+const notionPageId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const notionCountBlockId = '11111111-2222-3333-4444-555555555555';
 const notebookURL = `https://read.amazon.com/notebook?asin=${asin}`;
 const extensionId = 'test-extension-id';
 const notebookSender = { id: extensionId, tab: { id: 1 }, frameId: 0, url: 'https://read.amazon.com/notebook' };
@@ -70,13 +72,14 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
         if (scenario === 'search-http') return response(privateText, false);
         if (scenario === 'multiple') return response({ results: [{ id: 'a' }, { id: 'b' }], has_more: false });
         if (scenario === 'partial') return response({ results: [{ id: 'a' }], has_more: true });
+        if (scenario === 'bad-page-id') return response({ has_more: false, results: [{ id: `${privateText}_PAGE` }] });
         const existing = ['update', 'duplicate', 'blocks-http', 'count-http', 'count-network', 'append-http'].includes(scenario);
-        return response({ has_more: false, results: existing ? [{ id: `${privateText}_PAGE` }] : [] });
+        return response({ has_more: false, results: existing ? [{ id: notionPageId }] : [] });
       }
       if (url.includes('/children?')) {
         if (scenario === 'blocks-http') return response(privateText, false);
         return response({ results: [
-          { type: 'paragraph', id: `${privateText}_COUNT`, paragraph: { rich_text: [{ text: { content: '1 Destaque' } }] } },
+          { type: 'paragraph', id: notionCountBlockId, paragraph: { rich_text: [{ text: { content: '1 Destaque' } }] } },
           { type: 'paragraph', paragraph: { rich_text: [{ text: { content: privateText } }] } },
           ...(scenario === 'duplicate' ? [
             { type: 'quote', quote: { rich_text: [{ text: { content: exportData.highlights[0].text } }] } },
@@ -92,7 +95,7 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
       if (url.endsWith('/pages')) {
         if (scenario === 'create-http') return response(privateText, false);
         if (scenario === 'create-invalid') return response({ error: privateText });
-        return response({ object: 'page', id: `${privateText}_PAGE` });
+        return response({ object: 'page', id: notionPageId });
       }
       throw new Error(`Unexpected test request: ${url}`);
     });
@@ -273,6 +276,15 @@ for (const browser of ['chrome', 'edge', 'mozilla']) {
         assert.ok(requests[0].url.endsWith('/query'));
       });
     }
+
+    await t.test('rejects a non-UUID Notion page identifier before block requests', async () => {
+      scenario = 'bad-page-id';
+      const result = await send({ action: 'sendToNotion', data: exportData });
+      assert.equal(result.status, 'Error: Invalid Notion page identifier');
+      assert.equal(requests.length, 1);
+      assert.ok(requests[0].url.endsWith('/query'));
+      assert.ok(!JSON.stringify([result, logs]).includes(privateText));
+    });
 
     await t.test('preserves the existing empty notebook message without fetching a cover', async () => {
       const result = await send({ action: 'sendToNotion', data: { ...withCover, highlights: [] } });

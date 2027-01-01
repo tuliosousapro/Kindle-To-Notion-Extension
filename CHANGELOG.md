@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.3] - 2027-01-01
+
+### Security
+
+- Checked Notion page and block identifiers before authenticated requests, and limited oversized export payloads.
+- Allowed only known translation keys in the extension interface.
+- Kept the Chrome Web Store access token inside the release step that uses it, and pinned the remaining workflow actions.
+
+### Changed
+
+- The OAuth proxy now requires Node.js 20 or newer. Production hosting continues to use Node.js 24.
+- Updated development dependencies used by linting and tests, including patched `glob`, `minimatch`, `js-yaml`, and related packages.
+- Corrected the privacy policy: extension storage is isolated by the browser and is not separately encrypted, and exported highlights remain in a local review list.
+
 ## [1.10.2] - 2026-12-23
 
 ### Security

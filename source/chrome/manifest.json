@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
-  "version": "1.10.2",
+  "version": "1.10.3",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
   "permissions": [
@@ -25,6 +25,7 @@
     "https://read.amazon.in/notebook*",
     "https://read.amazon.com.mx/notebook*",
     "https://api.notion.com/*",
+    "https://kindle2notion-drab.vercel.app/*",
     "https://www.amazon.com/*",
     "https://www.amazon.com.br/*",
     "https://www.amazon.ca/*",
