@@ -134,7 +134,7 @@ window.I18n = {
     // Elements with placeholders (like inputs)
     document.querySelectorAll('[data-i18n-placeholder]').forEach(element => {
       const key = element.getAttribute('data-i18n-placeholder');
-      if (key) {
+      if (key && isSafeI18nKey(key)) {
         const message = this.getMessage(key);
         if (message) {
           element.placeholder = message;
@@ -145,7 +145,7 @@ window.I18n = {
     // Elements with titles (tooltips)
     document.querySelectorAll('[data-i18n-title]').forEach(element => {
       const key = element.getAttribute('data-i18n-title');
-      if (key) {
+      if (key && isSafeI18nKey(key)) {
         const message = this.getMessage(key);
         if (message) {
           element.title = message;

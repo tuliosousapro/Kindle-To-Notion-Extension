@@ -570,6 +570,14 @@ function isNonBlankString(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function isNotionId(value) {
+  return typeof value === 'string' && /^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value);
+}
+
+function isNotionCursor(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 1024 && !/[\s\\]/.test(value);
+}
+
 function isValidExportData(data) {
   const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const fitsField = (value, prefix = '') => typeof value === 'string' && value.length + prefix.length <= NOTION_TEXT_LIMIT;
@@ -579,16 +587,16 @@ function isValidExportData(data) {
 
   if (!isRecord(data) || !fitsField(data.title) || !data.title.trim() || !fitsField(data.author)) return false;
   const { highlights, bookmarks = [] } = data;
-  if (!Array.isArray(highlights) || !Array.isArray(bookmarks)) return false;
+  if (!Array.isArray(highlights) || !Array.isArray(bookmarks) || highlights.length > 10000 || bookmarks.length > 10000) return false;
 
   for (const highlight of highlights) {
-    if (!validPosition(highlight, '📍 ') || !isNonBlankString(highlight.text) ||
-        (highlight.note !== undefined && typeof highlight.note !== 'string') ||
+    if (!validPosition(highlight, '📍 ') || !isNonBlankString(highlight.text) || highlight.text.length > 100000 ||
+        (highlight.note !== undefined && (typeof highlight.note !== 'string' || highlight.note.length > 100000)) ||
         (highlight.color !== undefined && !fitsField(highlight.color))) return false;
   }
   for (const bookmark of bookmarks) {
     if (!validPosition(bookmark, 'Bookmark • ') ||
-        (bookmark.text !== undefined && typeof bookmark.text !== 'string')) return false;
+        (bookmark.text !== undefined && (typeof bookmark.text !== 'string' || bookmark.text.length > 100000))) return false;
   }
   return true;
 }
@@ -830,6 +838,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (searchData.results.length > 0) {
           const existingPage = searchData.results[0];
           const pageId = existingPage.id;
+          if (!isNotionId(pageId)) {
+            sendResponse({ status: 'Error: Invalid Notion page identifier' });
+            return;
+          }
           chrome.runtime.sendMessage({ action: 'progress', status: getBgMessage('bgProgressFetchingHighlights') });
           let allBlocks = [];
           let startCursor = null;
@@ -837,7 +849,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           do {
             let blocksData;
             try {
-              const blocksResponse = await fetchProvider('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + startCursor : ''), {
+              if (startCursor && !isNotionCursor(startCursor)) {
+                sendResponse({ status: 'Error: Invalid Notion pagination cursor' });
+                return;
+              }
+              const blocksResponse = await fetchProvider('https://api.notion.com/v1/blocks/' + pageId + '/children?page_size=100' + (startCursor ? '&start_cursor=' + encodeURIComponent(startCursor) : ''), {
                 headers: {
                   'Authorization': `Bearer ${token}`,
                   'Notion-Version': '2025-09-03'
@@ -863,7 +879,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             // Check if this is the count block (paragraph with highlight/note count)
             if (allBlocks[i]?.type === 'paragraph' &&
               allBlocks[i].paragraph?.rich_text?.[0]?.text?.content?.match(/\d+\s*Destaque/)) {
-              countBlockId = allBlocks[i].id;
+              countBlockId = isNotionId(allBlocks[i].id) ? allBlocks[i].id : null;
               console.log('Found count block at index:', i);
               continue;
             }
@@ -1022,7 +1038,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             body: JSON.stringify(createPayload)
           });
           createData = await createResponse.json();
-          if (createData.object !== 'page') throw new Error('Invalid page response');
+          if (createData.object !== 'page' || !isNotionId(createData.id)) throw new Error('Invalid page response');
         } catch (error) {
           sendResponse({ status: providerFailure('Error: Failed to create page', error) });
           return;

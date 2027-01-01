@@ -11,7 +11,7 @@ export const LegalPage = ({ type, onBack }: LegalPageProps) => {
     privacy: {
       title: "Kindle2Notion Extension Privacy Policy",
       icon: Shield,
-      lastUpdated: "October 15, 2025",
+      lastUpdated: "January 1, 2027",
       intro: "This Privacy Policy outlines how the Kindle2Notion Extension (\"we,\" \"us,\" or \"our\") collects, uses, protects, and shares your data. Our goal is to ensure transparency and safeguard your privacy while enabling the extension’s functionality.",
       sections: [
         {
@@ -20,9 +20,9 @@ export const LegalPage = ({ type, onBack }: LegalPageProps) => {
             <div className="space-y-4">
               <p>We collect only what’s necessary to export your Kindle highlights and notes to Notion:</p>
               <ul className="list-disc pl-5 space-y-2">
-                <li><strong>Kindle Highlights and Notes</strong>: Text, book titles, authors, and cover image URLs from <code className="bg-black/5 px-1.5 py-0.5 rounded text-sm">https://ler.amazon.com.br/notebook</code> and <code className="bg-black/5 px-1.5 py-0.5 rounded text-sm">https://read.amazon.com/notebook</code>. Used to transfer your data to Notion.</li>
+                <li><strong>Kindle Highlights and Notes</strong>: Text, book titles, authors, and cover image URLs from supported Kindle notebook pages. Used to transfer your data to Notion and, after a successful export, to keep a local review copy.</li>
                 <li><strong>Notion Integration Data</strong>: Your Notion API token and database ID, provided by you. Needed to connect and send data to your Notion account.</li>
-                <li><strong>Technical Data</strong>: Browser version, IP address, and error logs. Helps us improve the extension and fix issues.</li>
+                <li><strong>Technical Data</strong>: The OAuth proxy may record standard host request logs such as IP address and timestamps. The extension itself does not send analytics.</li>
               </ul>
               <p>We don’t collect personal info (e.g., name or email) unless you share it for support.</p>
             </div>
@@ -64,9 +64,9 @@ export const LegalPage = ({ type, onBack }: LegalPageProps) => {
             <div className="space-y-4">
               <p>We protect your data with:</p>
               <ul className="list-disc pl-5 space-y-2">
-                <li><strong>HTTPS</strong>: Secure data transmission to Notion.</li>
-                <li><strong>Local Storage</strong>: Notion API token and database ID stored encrypted in Chrome’s local storage.</li>
-                <li><strong>In-Memory Processing</strong>: Kindle data is processed during export and not saved.</li>
+                <li><strong>HTTPS</strong>: Secure data transmission to Notion, Amazon, and the OAuth proxy.</li>
+                <li><strong>Local Storage</strong>: Notion API token, database ID, and a local review vault of exported highlights are stored in the browser extension’s local storage. That storage is isolated to the extension and is not separately encrypted by the extension.</li>
+                <li><strong>Limited Retention in Memory</strong>: Kindle pages are parsed during export. A copy of exported highlights is kept locally for daily review until you clear it or uninstall the extension.</li>
               </ul>
               <p>No system is 100% secure, but we take every reasonable step to keep your data safe.</p>
             </div>
@@ -77,12 +77,8 @@ export const LegalPage = ({ type, onBack }: LegalPageProps) => {
           title: "5. Web Browsing Activity",
           content: (
             <div className="space-y-4">
-              <p>We access your browsing <strong>only</strong> on:</p>
-              <ul className="list-disc pl-5 space-y-2">
-                <li><code className="bg-black/5 px-1.5 py-0.5 rounded text-sm">https://ler.amazon.com.br/notebook</code></li>
-                <li><code className="bg-black/5 px-1.5 py-0.5 rounded text-sm">https://read.amazon.com/notebook</code></li>
-              </ul>
-              <p>This is necessary to retrieve your highlights and notes. No other sites are monitored.</p>
+              <p>We access Kindle notebook pages on the supported Amazon reading domains, Amazon product pages when a cover image is needed, Notion’s API, and the OAuth proxy used for Notion sign-in.</p>
+              <p>This is necessary to retrieve your highlights and notes and complete export or login. No other sites are monitored.</p>
             </div>
           ),
           icon: Globe
@@ -108,8 +104,8 @@ export const LegalPage = ({ type, onBack }: LegalPageProps) => {
             <div className="space-y-4">
               <p>We keep data only as long as needed:</p>
               <ul className="list-disc pl-5 space-y-2">
-                <li><strong>Kindle Data</strong>: Deleted after export (no storage).</li>
-                <li><strong>Technical Logs</strong>: Kept for 30 days, then erased (anonymized unless tied to support).</li>
+                <li><strong>Kindle Data</strong>: Export payloads are not kept on a project server. Successfully exported highlights remain in the extension’s local review vault until you clear them or uninstall the extension.</li>
+                <li><strong>Technical Logs</strong>: OAuth proxy host logs follow the hosting provider’s retention. The extension does not keep a remote log of your reading data.</li>
                 <li><strong>Support Info</strong>: Removed after resolution or upon request.</li>
               </ul>
             </div>
